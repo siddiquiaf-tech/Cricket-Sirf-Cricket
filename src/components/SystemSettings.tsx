@@ -18,6 +18,7 @@ import {
   addAdministrator,
   createCredentialAdmin,
   exportDatabaseBackup,
+  exportPublicDatabaseBackup,
   fetchAdministrators,
   fetchAuditLogs,
   normalizeAdminRole,
@@ -31,6 +32,7 @@ interface SystemSettingsProps {
   tournament: Tournament | null;
   currentUserUid?: string;
   currentUserEmail?: string;
+  isGuest?: boolean;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -44,6 +46,7 @@ export function SystemSettings({
   tournament,
   currentUserUid,
   currentUserEmail,
+  isGuest = false,
   onToast,
 }: SystemSettingsProps) {
   const [admins, setAdmins] = useState<AdministratorRecord[]>([]);
@@ -80,6 +83,7 @@ export function SystemSettings({
   const [removeTarget, setRemoveTarget] = useState<AdministratorRecord | null>(null);
 
   const loadSettingsData = async () => {
+    if (isGuest) return;
     try {
       const [a, l] = await Promise.all([
         fetchAdministrators(),
@@ -94,7 +98,7 @@ export function SystemSettings({
 
   useEffect(() => {
     loadSettingsData();
-  }, [tournament?.id]);
+  }, [tournament?.id, isGuest]);
 
   const handleCreateCredentialAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,7 +178,9 @@ export function SystemSettings({
     }
     setBackingUp(true);
     try {
-      const backup = await exportDatabaseBackup(tournament.id);
+      const backup = isGuest
+        ? await exportPublicDatabaseBackup(tournament.id)
+        : await exportDatabaseBackup(tournament.id);
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -182,13 +188,74 @@ export function SystemSettings({
       a.download = `cricleague_backup_${tournament.year}_${tournament.id}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      onToast('success', 'Full tournament JSON backup downloaded.');
+      onToast('success', isGuest ? 'Public tournament JSON snapshot downloaded.' : 'Full tournament JSON backup downloaded.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Backup export failed');
     } finally {
       setBackingUp(false);
     }
   };
+
+  if (isGuest) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">System Settings & Configuration</h1>
+          <p className="text-sm text-slate-500">
+            Guest view of system configuration, public tournament JSON snapshot export, Module 1 compatibility, and role access rules.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Guest Role Access Matrix Overview */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              <h2 className="text-sm font-bold text-slate-900">Access Roles Overview</h2>
+            </div>
+            <div className="text-xs text-slate-600 space-y-2 leading-relaxed">
+              <p>
+                Signed in as <strong className="text-slate-900">C. Guest</strong>. You have access to{' '}
+                <strong>Live Leaderboard</strong>, <strong>Report &amp; Exports</strong>, and <strong>System Settings</strong>.
+              </p>
+              <p className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-600">
+                Administrator account creation, password resets, and audit trail records are restricted to the{' '}
+                <strong className="text-slate-900">Main Admin</strong>.
+              </p>
+            </div>
+          </div>
+
+          {/* Public Database Snapshot & Module 1 Info */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <Database className="w-4 h-4 text-emerald-700" />
+              <h2 className="text-sm font-bold text-slate-900">Database Backup &amp; Module 1 Compatibility</h2>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Export a non-PII JSON snapshot of the active tournament (players, match schedule, fantasy points, and live leaderboard standings) for archival or offline viewing.
+            </p>
+
+            <button
+              onClick={handleDownloadBackup}
+              disabled={backingUp || !tournament}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              {backingUp ? 'Exporting Backup...' : 'Export Public Tournament JSON'}
+            </button>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5 text-xs text-slate-600">
+              <div className="font-semibold text-slate-900">Module 1 Team Submission Mapping</div>
+              <div className="font-mono text-[11px] text-slate-700">
+                SN | Your Name | Team Name | Mobile # | Winner Team | Group | 1..15 (Player IDs)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

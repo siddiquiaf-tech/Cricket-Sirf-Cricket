@@ -46,6 +46,7 @@ import {
   Participant,
   ParticipantMatchPoint,
   ParticipantPlayerMatchBreakdown,
+  ParticipantSession,
   Player,
   PlayerFantasyPoint,
   PlayerMatchStat,
@@ -2051,6 +2052,64 @@ export async function exportDatabaseBackup(tournamentId: string): Promise<Record
     participantMatchPoints,
     leaderboards,
   };
+}
+
+export async function exportPublicDatabaseBackup(tournamentId: string): Promise<Record<string, unknown>> {
+  const [tournaments, players, matches, playerFantasyPoints, participantMatchPoints, leaderboards] =
+    await Promise.all([
+      fetchTournaments(),
+      fetchPlayers(tournamentId),
+      fetchMatches(tournamentId),
+      fetchTournamentPlayerFantasyPoints(tournamentId),
+      fetchTournamentParticipantMatchPoints(tournamentId),
+      fetchLeaderboardEntries(tournamentId),
+    ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    scope: 'public-non-pii',
+    tournament: tournaments.find((t) => t.id === tournamentId) || null,
+    players,
+    matches,
+    playerFantasyPoints,
+    participantMatchPoints,
+    leaderboards,
+  };
+}
+
+export async function verifyParticipantTeamName(teamNameInput: string): Promise<ParticipantSession> {
+  const normalizeTeam = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+  const cleanTarget = normalizeTeam(teamNameInput);
+  if (!cleanTarget) {
+    throw new Error('Please enter your Fantasy Team Name.');
+  }
+
+  const tournaments = await fetchTournaments();
+  if (tournaments.length === 0) {
+    throw new Error('No tournaments are available yet. Please check back once teams are imported.');
+  }
+
+  // Prefer Active tournaments first, then Upcoming / Closed
+  const orderedTournaments = [...tournaments].sort((a, b) => {
+    const rank = (s: Tournament['status']) => (s === 'Active' ? 0 : s === 'Upcoming' ? 1 : 2);
+    return rank(a.status) - rank(b.status);
+  });
+
+  const lists = await Promise.all(orderedTournaments.map((t) => fetchLeaderboardEntries(t.id)));
+  for (let i = 0; i < orderedTournaments.length; i++) {
+    const found = lists[i].find((entry) => normalizeTeam(entry.teamName) === cleanTarget);
+    if (found) {
+      return {
+        participantId: found.participantId,
+        participantName: found.participantName,
+        teamName: found.teamName,
+        groupName: found.groupName,
+        tournamentId: orderedTournaments[i].id,
+      };
+    }
+  }
+
+  throw new Error('Fantasy Team Name not found. Enter the exact registered team name (no password required).');
 }
 
 // ==================== SAMPLE WORKFLOW SEEDER (EXPLICIT ACTION) ====================

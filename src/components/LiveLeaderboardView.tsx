@@ -12,6 +12,8 @@ interface LiveLeaderboardViewProps {
   onSelectTournament: (id: string) => void;
   isPublicStandalone?: boolean;
   isParticipantView?: boolean;
+  hideMatchScheduleTab?: boolean;
+  highlightedTeamName?: string | null;
   userEmail?: string | null;
   canSwitchToAdmin?: boolean;
   onSwitchToAdmin?: () => void;
@@ -25,6 +27,8 @@ export function LiveLeaderboardView({
   onSelectTournament,
   isPublicStandalone = false,
   isParticipantView = false,
+  hideMatchScheduleTab = false,
+  highlightedTeamName = null,
   userEmail,
   canSwitchToAdmin = false,
   onSwitchToAdmin,
@@ -302,8 +306,8 @@ export function LiveLeaderboardView({
         </div>
       )}
 
-      {/* Participant Mode Switcher (Standings vs Match Schedule) */}
-      {isParticipantView && !tvMode && (
+      {/* Participant Mode Switcher (Standings vs Match Schedule when allowed) */}
+      {isParticipantView && !hideMatchScheduleTab && !tvMode && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-1 p-1 bg-slate-200/80 rounded-lg">
             <button
@@ -336,7 +340,7 @@ export function LiveLeaderboardView({
         </div>
       )}
 
-      {isParticipantView && participantTab === 'matches' && !tvMode ? (
+      {isParticipantView && !hideMatchScheduleTab && participantTab === 'matches' && !tvMode ? (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse">
@@ -522,7 +526,13 @@ export function LiveLeaderboardView({
                           )}
                         </td>
                         <td className={`py-3 px-4 font-semibold ${tvMode ? 'text-white' : 'text-slate-900'}`}>
-                          {row.teamName}
+                          <span>{row.teamName}</span>
+                          {highlightedTeamName &&
+                            row.teamName.trim().toLowerCase() === highlightedTeamName.trim().toLowerCase() && (
+                              <span className="ml-2 px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 rounded">
+                                Your Team
+                              </span>
+                            )}
                         </td>
                         <td className={tvMode ? 'py-3 px-4 text-slate-300' : 'py-3 px-4 text-slate-700'}>
                           {row.participantName}

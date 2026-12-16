@@ -9,6 +9,14 @@ export type StatEntryStatus = 'Played' | 'Did Not Play' | 'Pending';
 export type AdminRole = 'MainAdmin' | 'TournamentOrganizer' | 'Scorer';
 export type SignInPortal = AdminRole | 'Participant';
 
+export interface ParticipantSession {
+  participantId: string;
+  participantName: string;
+  teamName: string;
+  groupName: string;
+  tournamentId: string;
+}
+
 // Blueprint validation constants (Validation Synchronicity)
 export const FIELD_LIMITS = {
   ID_PATTERN: /^[a-zA-Z0-9_-]+$/,

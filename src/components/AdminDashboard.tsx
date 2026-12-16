@@ -36,6 +36,10 @@ interface AdminDashboardProps {
   onLoadSampleWorkflow: () => void;
   seedingSample: boolean;
   isGuest?: boolean;
+  isReadOnly?: boolean;
+  canManageParticipants?: boolean;
+  canOpenScorecards?: boolean;
+  highlightedTeamName?: string | null;
 }
 
 export function AdminDashboard({
@@ -51,7 +55,14 @@ export function AdminDashboard({
   onLoadSampleWorkflow,
   seedingSample,
   isGuest = false,
+  isReadOnly = false,
+  canManageParticipants = true,
+  canOpenScorecards = true,
+  highlightedTeamName = null,
 }: AdminDashboardProps) {
+  const readOnlyMode = isGuest || isReadOnly;
+  const allowImportParticipants = !readOnlyMode && canManageParticipants;
+  const allowScorecards = !readOnlyMode && canOpenScorecards;
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('All Groups');
   const [performerFilter, setPerformerFilter] = useState<PerformerFilter>('all');
@@ -178,20 +189,20 @@ export function AdminDashboard({
         <EmptyState
           title="No Tournament Available"
           description={
-            isGuest
+            readOnlyMode
               ? 'No cricket fantasy tournaments have been published yet. Please check back soon.'
               : 'Create your first cricket fantasy tournament or load a complete sample tournament workflow to test scorecards, points calculation, and live rankings.'
           }
           actionLabel={
-            isGuest
+            readOnlyMode || !allowImportParticipants
               ? undefined
               : seedingSample
               ? 'Provisioning Sample Tournament...'
               : 'Load Sample Tournament Workflow'
           }
-          onAction={isGuest ? undefined : onLoadSampleWorkflow}
+          onAction={readOnlyMode || !allowImportParticipants ? undefined : onLoadSampleWorkflow}
         />
-        {!isGuest && (
+        {!readOnlyMode && allowImportParticipants && (
           <div className="text-center">
             <button
               onClick={() => onNavigateTab('tournaments')}
@@ -211,26 +222,30 @@ export function AdminDashboard({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            {isGuest ? 'Tournament Dashboard' : 'Front Desk Control Centre'}
+            {readOnlyMode ? 'Tournament Dashboard' : 'Front Desk Control Centre'}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {tournament.name} · {tournament.year} · {tournament.format} · Status: {tournament.status}
           </p>
         </div>
-        {!isGuest && (
+        {(allowImportParticipants || allowScorecards) && (
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={() => onNavigateTab('participants')}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              Import Participants
-            </button>
-            <button
-              onClick={() => onNavigateTab('scorecard')}
-              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              Enter Match Scorecard
-            </button>
+            {allowImportParticipants && (
+              <button
+                onClick={() => onNavigateTab('participants')}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Import Participants
+              </button>
+            )}
+            {allowScorecards && (
+              <button
+                onClick={() => onNavigateTab('scorecard')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Enter Match Scorecard
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -239,8 +254,8 @@ export function AdminDashboard({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
         <KpiCard
           label="Registered Participants"
-          value={isGuest ? leaderboard.length : participants.length}
-          subtext={isGuest ? 'Active entries' : 'Imported entries'}
+          value={readOnlyMode || !canManageParticipants ? leaderboard.length : participants.length}
+          subtext={readOnlyMode || !canManageParticipants ? 'Active entries' : 'Imported entries'}
         />
         <KpiCard label="Fantasy Teams" value={leaderboard.length} subtext="Active squads (15 players)" />
         <KpiCard label="Total Matches" value={matches.length} subtext={`${tournament.format} schedule`} />
@@ -272,7 +287,7 @@ export function AdminDashboard({
               <div className="text-sm text-slate-400">No match currently live</div>
             )}
           </div>
-          {activeLive && !isGuest && (
+          {activeLive && allowScorecards && (
             <button
               onClick={() => onOpenScorecard(activeLive.id)}
               className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap shrink-0"
@@ -298,7 +313,7 @@ export function AdminDashboard({
               <div className="text-sm text-slate-400">No upcoming matches scheduled</div>
             )}
           </div>
-          {nextUpcoming && !isGuest && (
+          {nextUpcoming && allowScorecards && (
             <button
               onClick={() => onOpenScorecard(nextUpcoming.id)}
               className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
@@ -324,7 +339,7 @@ export function AdminDashboard({
               <div className="text-sm text-slate-400">No completed matches yet</div>
             )}
           </div>
-          {recentCompleted && !isGuest && (
+          {recentCompleted && allowScorecards && (
             <button
               onClick={() => onOpenScorecard(recentCompleted.id)}
               className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
@@ -500,7 +515,15 @@ export function AdminDashboard({
                       <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
                         {row.participantName}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">{row.teamName}</td>
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                        <span>{row.teamName}</span>
+                        {highlightedTeamName &&
+                          row.teamName.trim().toLowerCase() === highlightedTeamName.trim().toLowerCase() && (
+                            <span className="ml-2 px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 rounded">
+                              Your Team
+                            </span>
+                          )}
+                      </td>
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{row.groupName}</td>
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{row.winnerPrediction || '—'}</td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
