@@ -1,0 +1,6 @@
+{
+  "name": "CricLeague Command",
+  "description": "Centralized Cricket Fantasy League Management System, Scoreboard Engine, and Live Leaderboard Control Centre.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

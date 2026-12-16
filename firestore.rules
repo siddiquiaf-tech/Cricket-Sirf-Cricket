@@ -1,0 +1,497 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email != null;
+    }
+
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isGoogleAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'siddiquiaf@gmail.com' ||
+        exists(/databases/$(database)/documents/administrators/$(emailToKey(request.auth.token.email)))
+      );
+    }
+
+    function isGoogleMainAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'siddiquiaf@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/administrators/$(emailToKey(request.auth.token.email))) &&
+          get(/databases/$(database)/documents/administrators/$(emailToKey(request.auth.token.email))).data.role in ['MainAdmin', 'SuperAdmin']
+        )
+      );
+    }
+
+    function isGoogleOrganizerOrAbove() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'siddiquiaf@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/administrators/$(emailToKey(request.auth.token.email))) &&
+          get(/databases/$(database)/documents/administrators/$(emailToKey(request.auth.token.email))).data.role in ['MainAdmin', 'SuperAdmin', 'TournamentOrganizer', 'Admin']
+        )
+      );
+    }
+
+    function isRegisteredIdAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/adminDirectory/$(request.auth.uid));
+    }
+
+    function isRegisteredIdRole(roles) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/adminDirectory/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminDirectory/$(request.auth.uid)).data.role in roles;
+    }
+
+    function isAdmin() {
+      return isGoogleAdmin() || isRegisteredIdAdmin();
+    }
+
+    function isMainAdmin() {
+      return isGoogleMainAdmin() || isRegisteredIdRole(['MainAdmin', 'SuperAdmin']);
+    }
+
+    function isOrganizerOrAbove() {
+      return isGoogleOrganizerOrAbove() || isRegisteredIdRole(['MainAdmin', 'SuperAdmin', 'TournamentOrganizer', 'Admin']);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNum(val) {
+      return val is number && val >= 0;
+    }
+
+    function isListMax(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    // Entity validators
+    function isValidTournament(d) {
+      return d.keys().hasAll(['name', 'year', 'format', 'teams', 'groups', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'year', 'format', 'teams', 'groups', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(d.name, 2, 120)
+        && d.year is int && d.year >= 1990 && d.year <= 2100
+        && d.format in ['T20', 'ODI', 'Test', 'Other']
+        && isListMax(d.teams, 32)
+        && (d.teams.size() == 0 || isStr(d.teams[0], 1, 80))
+        && isListMax(d.groups, 32)
+        && (d.groups.size() == 0 || isStr(d.groups[0], 1, 80))
+        && isStr(d.startDate, 0, 20)
+        && isStr(d.endDate, 0, 20)
+        && d.status in ['Active', 'Upcoming', 'Closed']
+        && isStr(d.createdBy, 1, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidGroup(d) {
+      return d.keys().hasAll(['tournamentId', 'name', 'description', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'name', 'description', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isStr(d.name, 1, 80)
+        && isStr(d.description, 0, 240)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(d) {
+      return d.keys().hasAll(['tournamentId', 'playerId', 'name', 'country', 'role', 'battingStyle', 'bowlingStyle', 'imageUrl', 'status', 'selectionCount', 'totalPoints', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'playerId', 'name', 'country', 'role', 'battingStyle', 'bowlingStyle', 'imageUrl', 'status', 'selectionCount', 'totalPoints', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.playerId)
+        && isStr(d.name, 1, 120)
+        && isStr(d.country, 1, 80)
+        && d.role in ['Batsman', 'Bowler', 'All-rounder', 'Wicketkeeper']
+        && d.battingStyle in ['Right', 'Left', 'Other']
+        && d.bowlingStyle in ['Fast', 'Spin', 'Other']
+        && isStr(d.imageUrl, 0, 500)
+        && d.status in ['Active', 'Inactive']
+        && isNonNegNum(d.selectionCount)
+        && d.totalPoints is number
+        && isNonNegNum(d.matchesPlayed)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidParticipant(d) {
+      return d.keys().hasAll(['tournamentId', 'sn', 'name', 'teamName', 'mobile', 'winnerPrediction', 'groupName', 'selectedPlayerIds', 'importKey', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'sn', 'name', 'teamName', 'mobile', 'winnerPrediction', 'groupName', 'selectedPlayerIds', 'importKey', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && d.sn is number
+        && isStr(d.name, 1, 120)
+        && isStr(d.teamName, 1, 120)
+        && isStr(d.mobile, 0, 40)
+        && isStr(d.winnerPrediction, 0, 80)
+        && isStr(d.groupName, 0, 80)
+        && isListMax(d.selectedPlayerIds, 20)
+        && (d.selectedPlayerIds.size() == 0 || isStr(d.selectedPlayerIds[0], 1, 64))
+        && isStr(d.importKey, 1, 180)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFantasyTeam(d) {
+      return d.keys().hasAll(['tournamentId', 'participantId', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'selectedPlayerIds', 'totalPoints', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'participantId', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'selectedPlayerIds', 'totalPoints', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.participantId)
+        && isStr(d.participantName, 1, 120)
+        && isStr(d.teamName, 1, 120)
+        && isStr(d.groupName, 0, 80)
+        && isStr(d.winnerPrediction, 0, 80)
+        && isListMax(d.selectedPlayerIds, 20)
+        && (d.selectedPlayerIds.size() == 0 || isStr(d.selectedPlayerIds[0], 1, 64))
+        && d.totalPoints is number
+        && isNonNegNum(d.matchesPlayed)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidMatch(d) {
+      return d.keys().hasAll(['tournamentId', 'matchNumber', 'team1', 'team2', 'matchDate', 'startTime', 'venue', 'format', 'status', 'winningTeam', 'matchResult', 'playerOfTheMatchId', 'playerOfTheMatchName', 'isLocked', 'hasDraft', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'matchNumber', 'team1', 'team2', 'matchDate', 'startTime', 'venue', 'format', 'status', 'winningTeam', 'matchResult', 'playerOfTheMatchId', 'playerOfTheMatchName', 'isLocked', 'hasDraft', 'team1Extras', 'team2Extras', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isNonNegNum(d.matchNumber)
+        && isStr(d.team1, 1, 80)
+        && isStr(d.team2, 1, 80)
+        && isStr(d.matchDate, 0, 20)
+        && isStr(d.startTime, 0, 20)
+        && isStr(d.venue, 0, 140)
+        && d.format in ['T20', 'ODI', 'Test', 'Other']
+        && d.status in ['Upcoming', 'Live', 'Completed', 'Abandoned', 'No Result']
+        && isStr(d.winningTeam, 0, 80)
+        && isStr(d.matchResult, 0, 200)
+        && isStr(d.playerOfTheMatchId, 0, 64)
+        && isStr(d.playerOfTheMatchName, 0, 120)
+        && d.isLocked is bool
+        && d.hasDraft is bool
+        && (!('team1Extras' in d) || isNonNegNum(d.team1Extras))
+        && (!('team2Extras' in d) || isNonNegNum(d.team2Extras))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidMatchScorecard(d) {
+      return d.keys().hasAll(['tournamentId', 'matchId', 'status', 'isLocked', 'winningTeam', 'matchResult', 'playerOfTheMatchId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'matchId', 'status', 'isLocked', 'winningTeam', 'matchResult', 'playerOfTheMatchId', 'team1Extras', 'team2Extras', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.matchId)
+        && d.status in ['Draft', 'Published']
+        && d.isLocked is bool
+        && isStr(d.winningTeam, 0, 80)
+        && isStr(d.matchResult, 0, 200)
+        && isStr(d.playerOfTheMatchId, 0, 64)
+        && (!('team1Extras' in d) || isNonNegNum(d.team1Extras))
+        && (!('team2Extras' in d) || isNonNegNum(d.team2Extras))
+        && isStr(d.updatedBy, 1, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPlayerMatchStat(d) {
+      return d.keys().hasAll(['tournamentId', 'matchId', 'playerId', 'playerName', 'country', 'role', 'entryStatus', 'playingXI', 'runs', 'ballsFaced', 'fours', 'sixes', 'wickets', 'overs', 'runsConceded', 'maidens', 'catches', 'runOuts', 'stumpings', 'isPlayerOfMatch', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'matchId', 'playerId', 'playerName', 'country', 'role', 'entryStatus', 'playingXI', 'runs', 'ballsFaced', 'fours', 'sixes', 'wickets', 'overs', 'runsConceded', 'maidens', 'catches', 'runOuts', 'stumpings', 'isPlayerOfMatch', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.matchId)
+        && isValidId(d.playerId)
+        && isStr(d.playerName, 1, 120)
+        && isStr(d.country, 1, 80)
+        && isStr(d.role, 1, 40)
+        && d.entryStatus in ['Played', 'Did Not Play', 'Pending']
+        && d.playingXI is bool
+        && isNonNegNum(d.runs)
+        && isNonNegNum(d.ballsFaced)
+        && isNonNegNum(d.fours)
+        && isNonNegNum(d.sixes)
+        && isNonNegNum(d.wickets)
+        && isNonNegNum(d.overs)
+        && isNonNegNum(d.runsConceded)
+        && isNonNegNum(d.maidens)
+        && isNonNegNum(d.catches)
+        && isNonNegNum(d.runOuts)
+        && isNonNegNum(d.stumpings)
+        && d.isPlayerOfMatch is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPlayerFantasyPoint(d) {
+      return d.keys().hasAll(['tournamentId', 'matchId', 'matchNumber', 'playerId', 'playerName', 'country', 'role', 'playingXI', 'battingPoints', 'bowlingPoints', 'fieldingPoints', 'bonusPoints', 'totalPoints', 'breakdown', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'matchId', 'matchNumber', 'playerId', 'playerName', 'country', 'role', 'playingXI', 'battingPoints', 'bowlingPoints', 'fieldingPoints', 'bonusPoints', 'totalPoints', 'breakdown', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.matchId)
+        && isNonNegNum(d.matchNumber)
+        && isValidId(d.playerId)
+        && isStr(d.playerName, 1, 120)
+        && isStr(d.country, 1, 80)
+        && isStr(d.role, 1, 40)
+        && d.playingXI is bool
+        && d.battingPoints is number
+        && d.bowlingPoints is number
+        && d.fieldingPoints is number
+        && d.bonusPoints is number
+        && d.totalPoints is number
+        && d.breakdown is map
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidParticipantMatchPoint(d) {
+      return d.keys().hasAll(['tournamentId', 'matchId', 'matchNumber', 'participantId', 'participantName', 'teamName', 'groupName', 'totalPoints', 'playerBreakdown', 'rankAfterMatch', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'matchId', 'matchNumber', 'participantId', 'participantName', 'teamName', 'groupName', 'totalPoints', 'playerBreakdown', 'rankAfterMatch', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.matchId)
+        && isNonNegNum(d.matchNumber)
+        && isValidId(d.participantId)
+        && isStr(d.participantName, 1, 120)
+        && isStr(d.teamName, 1, 120)
+        && isStr(d.groupName, 0, 80)
+        && d.totalPoints is number
+        && isListMax(d.playerBreakdown, 20)
+        && isNonNegNum(d.rankAfterMatch)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(d) {
+      return d.keys().hasAll(['tournamentId', 'participantId', 'sn', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'totalPoints', 'latestMatchPoints', 'matchesPlayed', 'currentPosition', 'previousPosition', 'groupPosition', 'previousGroupPosition', 'selectedPlayerIds', 'matchPointsHistory', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'participantId', 'sn', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'totalPoints', 'latestMatchPoints', 'matchesPlayed', 'currentPosition', 'previousPosition', 'groupPosition', 'previousGroupPosition', 'selectedPlayerIds', 'matchPointsHistory', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && isValidId(d.participantId)
+        && d.sn is number
+        && isStr(d.participantName, 1, 120)
+        && isStr(d.teamName, 1, 120)
+        && isStr(d.groupName, 0, 80)
+        && isStr(d.winnerPrediction, 0, 80)
+        && d.totalPoints is number
+        && d.latestMatchPoints is number
+        && isNonNegNum(d.matchesPlayed)
+        && isNonNegNum(d.currentPosition)
+        && isNonNegNum(d.previousPosition)
+        && isNonNegNum(d.groupPosition)
+        && isNonNegNum(d.previousGroupPosition)
+        && isListMax(d.selectedPlayerIds, 20)
+        && isListMax(d.matchPointsHistory, 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidScoringRule(d) {
+      return d.keys().hasAll(['tournamentId', 'format', 'rules', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'format', 'rules', 'createdAt', 'updatedAt'])
+        && isValidId(d.tournamentId)
+        && d.format in ['T20', 'ODI', 'Test', 'Other']
+        && d.rules is map
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAdministrator(d) {
+      return d.keys().hasAll(['email', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['email', 'adminId', 'authHandle', 'authType', 'uid', 'credentialVersion', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && isStr(d.email, 3, 160)
+        && (!('adminId' in d) || isStr(d.adminId, 0, 64))
+        && (!('authHandle' in d) || isStr(d.authHandle, 0, 64))
+        && (!('authType' in d) || d.authType in ['google', 'credentials'])
+        && (!('uid' in d) || isStr(d.uid, 0, 128))
+        && (!('credentialVersion' in d) || (d.credentialVersion is int && d.credentialVersion >= 0))
+        && isStr(d.displayName, 1, 120)
+        && d.role in ['MainAdmin', 'TournamentOrganizer', 'Scorer', 'SuperAdmin', 'Admin']
+        && isStr(d.addedBy, 1, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAdminDirectory(d) {
+      return d.keys().hasAll(['adminId', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['adminId', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(d.adminId)
+        && isStr(d.displayName, 1, 120)
+        && d.role in ['MainAdmin', 'TournamentOrganizer', 'Scorer']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAdminLoginIndex(d) {
+      return d.keys().hasAll(['adminId', 'authHandle', 'credentialVersion', 'role', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['adminId', 'authHandle', 'credentialVersion', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(d.adminId)
+        && isValidId(d.authHandle)
+        && d.credentialVersion is int && d.credentialVersion >= 1
+        && d.role in ['MainAdmin', 'TournamentOrganizer', 'Scorer']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll(['tournamentId', 'action', 'entityType', 'entityId', 'summary', 'actorEmail', 'actorUid', 'createdAt'])
+        && d.keys().hasOnly(['tournamentId', 'action', 'entityType', 'entityId', 'summary', 'actorEmail', 'actorUid', 'createdAt'])
+        && isStr(d.tournamentId, 0, 128)
+        && isStr(d.action, 1, 80)
+        && isStr(d.entityType, 1, 60)
+        && isStr(d.entityId, 1, 128)
+        && isStr(d.summary, 1, 400)
+        && isStr(d.actorEmail, 1, 160)
+        && isStr(d.actorUid, 1, 128)
+        && d.actorUid == request.auth.uid
+        && d.createdAt is timestamp;
+    }
+
+    // Publicly readable non-PII collections for Live Leaderboard, Participant View & TV Mode
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId);
+      allow list: if isAdmin() || resource.data.status in ['Active', 'Upcoming', 'Closed'];
+      allow create: if isOrganizerOrAbove() && isValidId(tournamentId) && isValidTournament(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOrganizerOrAbove() && isValidId(tournamentId) && isValidTournament(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(tournamentId);
+    }
+
+    match /groups/{groupId} {
+      allow get: if isValidId(groupId);
+      allow list: if isAdmin() || resource.data.tournamentId is string;
+      allow create: if isOrganizerOrAbove() && isValidId(groupId) && isValidGroup(incoming()) && exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOrganizerOrAbove() && isValidId(groupId) && isValidGroup(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(groupId);
+    }
+
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if isAdmin() || resource.data.tournamentId is string;
+      allow create: if isOrganizerOrAbove() && isValidId(matchId) && isValidMatch(incoming()) && exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(matchId) && isValidMatch(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(matchId);
+    }
+
+    match /leaderboards/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if isAdmin() || resource.data.tournamentId is string;
+      allow create: if isAdmin() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().participantId == existing().participantId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Non-PII tournament player catalog (readable for Guest dashboard, participants & admins)
+    match /players/{playerDocId} {
+      allow get: if isValidId(playerDocId);
+      allow list: if isAdmin() || resource.data.tournamentId is string;
+      allow create: if isOrganizerOrAbove() && isValidId(playerDocId) && isValidPlayer(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(playerDocId) && isValidPlayer(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().playerId == existing().playerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(playerDocId);
+    }
+
+    // Strictly Admin-Only Collections (PII, Scorecards, Scoring Rules, Raw Stats)
+    match /participants/{participantId} {
+      allow get: if isAdmin() && isValidId(participantId);
+      allow list: if isAdmin();
+      allow create: if isOrganizerOrAbove() && isValidId(participantId) && isValidParticipant(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOrganizerOrAbove() && isValidId(participantId) && isValidParticipant(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(participantId);
+    }
+
+    match /fantasyTeams/{teamId} {
+      allow get: if isAdmin() && isValidId(teamId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(teamId) && isValidFantasyTeam(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(teamId) && isValidFantasyTeam(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().participantId == existing().participantId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(teamId);
+    }
+
+    match /matchScorecards/{scorecardId} {
+      allow get: if isAdmin() && isValidId(scorecardId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(scorecardId) && isValidMatchScorecard(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(scorecardId) && isValidMatchScorecard(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().matchId == existing().matchId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(scorecardId);
+    }
+
+    match /playerMatchStats/{statId} {
+      allow get: if isAdmin() && isValidId(statId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(statId) && isValidPlayerMatchStat(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(statId) && isValidPlayerMatchStat(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().matchId == existing().matchId && incoming().playerId == existing().playerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(statId);
+    }
+
+    match /playerFantasyPoints/{pointId} {
+      allow get: if isAdmin() && isValidId(pointId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(pointId) && isValidPlayerFantasyPoint(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(pointId) && isValidPlayerFantasyPoint(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().matchId == existing().matchId && incoming().playerId == existing().playerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(pointId);
+    }
+
+    match /participantMatchPoints/{pmpId} {
+      allow get: if isValidId(pmpId);
+      allow list: if isAdmin() || resource.data.tournamentId is string;
+      allow create: if isAdmin() && isValidId(pmpId) && isValidParticipantMatchPoint(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(pmpId) && isValidParticipantMatchPoint(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().matchId == existing().matchId && incoming().participantId == existing().participantId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(pmpId);
+    }
+
+    match /scoringRules/{ruleId} {
+      allow get: if isAdmin() && isValidId(ruleId);
+      allow list: if isAdmin();
+      allow create: if isOrganizerOrAbove() && isValidId(ruleId) && isValidScoringRule(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOrganizerOrAbove() && isValidId(ruleId) && isValidScoringRule(incoming()) && incoming().tournamentId == existing().tournamentId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOrganizerOrAbove() && isValidId(ruleId);
+    }
+
+    match /administrators/{adminKey} {
+      allow get: if isValidId(adminKey) && (isAdmin() || (isVerifiedUser() && emailToKey(request.auth.token.email) == adminKey));
+      allow list: if isAdmin();
+      allow create: if isMainAdmin() && isValidId(adminKey) && isValidAdministrator(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isMainAdmin() && isValidId(adminKey) && isValidAdministrator(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isMainAdmin() && isValidId(adminKey);
+    }
+
+    match /adminDirectory/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isMainAdmin());
+      allow list: if isMainAdmin();
+      allow create: if isMainAdmin() && isValidId(uid) && isValidAdminDirectory(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isMainAdmin() && isValidId(uid) && isValidAdminDirectory(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isMainAdmin() && isValidId(uid);
+    }
+
+    match /adminLoginIndex/{adminIdKey} {
+      allow get: if isValidId(adminIdKey);
+      allow list: if false;
+      allow create: if isMainAdmin() && isValidId(adminIdKey) && isValidAdminLoginIndex(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isMainAdmin() && isValidId(adminIdKey) && isValidAdminLoginIndex(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isMainAdmin() && isValidId(adminIdKey);
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

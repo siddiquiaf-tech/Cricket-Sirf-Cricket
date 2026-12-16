@@ -1,0 +1,336 @@
+{
+  "entities": {
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Independent cricket fantasy tournament configuration",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "year": { "type": "number" },
+        "format": { "type": "string", "enum": ["T20", "ODI", "Test", "Other"] },
+        "teams": { "type": "array" },
+        "groups": { "type": "array" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Active", "Upcoming", "Closed"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "year", "format", "teams", "groups", "startDate", "endDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Participant group within a tournament",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "name", "description", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Official tournament player record indexed by unique Player ID",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "playerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["Batsman", "Bowler", "All-rounder", "Wicketkeeper"] },
+        "battingStyle": { "type": "string", "enum": ["Right", "Left", "Other"] },
+        "bowlingStyle": { "type": "string", "enum": ["Fast", "Spin", "Other"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "selectionCount": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "matchesPlayed": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "playerId", "name", "country", "role", "battingStyle", "bowlingStyle", "imageUrl", "status", "selectionCount", "totalPoints", "matchesPlayed", "createdAt", "updatedAt"]
+    },
+    "Participant": {
+      "title": "Participant",
+      "description": "Private participant record including contact mobile number (PII) and 15 selected Player IDs",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "sn": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 40 },
+        "winnerPrediction": { "type": "string", "maxLength": 80 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "selectedPlayerIds": { "type": "array" },
+        "importKey": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "sn", "name", "teamName", "mobile", "winnerPrediction", "groupName", "selectedPlayerIds", "importKey", "createdAt", "updatedAt"]
+    },
+    "FantasyTeam": {
+      "title": "FantasyTeam",
+      "description": "Fantasy team roster linked to a participant and tournament",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "participantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "participantName": { "type": "string", "maxLength": 120 },
+        "teamName": { "type": "string", "maxLength": 120 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "winnerPrediction": { "type": "string", "maxLength": 80 },
+        "selectedPlayerIds": { "type": "array" },
+        "totalPoints": { "type": "number" },
+        "matchesPlayed": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "participantId", "participantName", "teamName", "groupName", "winnerPrediction", "selectedPlayerIds", "totalPoints", "matchesPlayed", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Scheduled cricket match for a tournament",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "team1": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "team2": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "matchDate": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "venue": { "type": "string", "maxLength": 140 },
+        "format": { "type": "string", "enum": ["T20", "ODI", "Test", "Other"] },
+        "status": { "type": "string", "enum": ["Upcoming", "Live", "Completed", "Abandoned", "No Result"] },
+        "winningTeam": { "type": "string", "maxLength": 80 },
+        "matchResult": { "type": "string", "maxLength": 200 },
+        "playerOfTheMatchId": { "type": "string", "maxLength": 64 },
+        "playerOfTheMatchName": { "type": "string", "maxLength": 120 },
+        "isLocked": { "type": "boolean" },
+        "hasDraft": { "type": "boolean" },
+        "team1Extras": { "type": "number" },
+        "team2Extras": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchNumber", "team1", "team2", "matchDate", "startTime", "venue", "format", "status", "winningTeam", "matchResult", "playerOfTheMatchId", "playerOfTheMatchName", "isLocked", "hasDraft", "createdAt", "updatedAt"]
+    },
+    "MatchScorecard": {
+      "title": "MatchScorecard",
+      "description": "Match-level scorecard state and metadata",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Published"] },
+        "isLocked": { "type": "boolean" },
+        "winningTeam": { "type": "string", "maxLength": 80 },
+        "matchResult": { "type": "string", "maxLength": 200 },
+        "playerOfTheMatchId": { "type": "string", "maxLength": 64 },
+        "team1Extras": { "type": "number" },
+        "team2Extras": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "status", "isLocked", "winningTeam", "matchResult", "playerOfTheMatchId", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PlayerMatchStat": {
+      "title": "PlayerMatchStat",
+      "description": "Raw individual player statistics for a specific match",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "playerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "playerName": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 40 },
+        "entryStatus": { "type": "string", "enum": ["Played", "Did Not Play", "Pending"] },
+        "playingXI": { "type": "boolean" },
+        "runs": { "type": "number" },
+        "ballsFaced": { "type": "number" },
+        "fours": { "type": "number" },
+        "sixes": { "type": "number" },
+        "wickets": { "type": "number" },
+        "overs": { "type": "number" },
+        "runsConceded": { "type": "number" },
+        "maidens": { "type": "number" },
+        "catches": { "type": "number" },
+        "runOuts": { "type": "number" },
+        "stumpings": { "type": "number" },
+        "isPlayerOfMatch": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "playerId", "playerName", "country", "role", "entryStatus", "playingXI", "runs", "ballsFaced", "fours", "sixes", "wickets", "overs", "runsConceded", "maidens", "catches", "runOuts", "stumpings", "isPlayerOfMatch", "createdAt", "updatedAt"]
+    },
+    "PlayerFantasyPoint": {
+      "title": "PlayerFantasyPoint",
+      "description": "Calculated fantasy points breakdown for a player in a match",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "playerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "playerName": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 40 },
+        "playingXI": { "type": "boolean" },
+        "battingPoints": { "type": "number" },
+        "bowlingPoints": { "type": "number" },
+        "fieldingPoints": { "type": "number" },
+        "bonusPoints": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "breakdown": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "matchNumber", "playerId", "playerName", "country", "role", "playingXI", "battingPoints", "bowlingPoints", "fieldingPoints", "bonusPoints", "totalPoints", "breakdown", "createdAt", "updatedAt"]
+    },
+    "ParticipantMatchPoint": {
+      "title": "ParticipantMatchPoint",
+      "description": "Calculated fantasy points for a participant in a single match",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "participantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "participantName": { "type": "string", "maxLength": 120 },
+        "teamName": { "type": "string", "maxLength": 120 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "totalPoints": { "type": "number" },
+        "playerBreakdown": { "type": "array" },
+        "rankAfterMatch": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "matchNumber", "participantId", "participantName", "teamName", "groupName", "totalPoints", "playerBreakdown", "rankAfterMatch", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Publicly readable published leaderboard standing (zero PII)",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "participantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "sn": { "type": "number" },
+        "participantName": { "type": "string", "maxLength": 120 },
+        "teamName": { "type": "string", "maxLength": 120 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "winnerPrediction": { "type": "string", "maxLength": 80 },
+        "totalPoints": { "type": "number" },
+        "latestMatchPoints": { "type": "number" },
+        "matchesPlayed": { "type": "number" },
+        "currentPosition": { "type": "number" },
+        "previousPosition": { "type": "number" },
+        "groupPosition": { "type": "number" },
+        "previousGroupPosition": { "type": "number" },
+        "selectedPlayerIds": { "type": "array" },
+        "matchPointsHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "participantId", "sn", "participantName", "teamName", "groupName", "winnerPrediction", "totalPoints", "latestMatchPoints", "matchesPlayed", "currentPosition", "previousPosition", "groupPosition", "previousGroupPosition", "selectedPlayerIds", "matchPointsHistory", "createdAt", "updatedAt"]
+    },
+    "ScoringRuleConfig": {
+      "title": "ScoringRuleConfig",
+      "description": "Configurable scoring engine rules per tournament and format",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "format": { "type": "string", "enum": ["T20", "ODI", "Test", "Other"] },
+        "rules": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "format", "rules", "createdAt", "updatedAt"]
+    },
+    "Administrator": {
+      "title": "Administrator",
+      "description": "Authorized administrator registry (Google Sign-In or Name ID + Password)",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "adminId": { "type": "string", "maxLength": 64 },
+        "authHandle": { "type": "string", "maxLength": 64 },
+        "authType": { "type": "string", "enum": ["google", "credentials"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "credentialVersion": { "type": "number" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["MainAdmin", "TournamentOrganizer", "Scorer", "SuperAdmin", "Admin"] },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AdminDirectory": {
+      "title": "AdminDirectory",
+      "description": "UID-indexed role verification record for ID/Password administrators",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["MainAdmin", "TournamentOrganizer", "Scorer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminLoginIndex": {
+      "title": "AdminLoginIndex",
+      "description": "Non-PII lookup doc mapping normalized Admin Name (ID) to synthetic auth handle and credential version",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "authHandle": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "credentialVersion": { "type": "number" },
+        "role": { "type": "string", "enum": ["MainAdmin", "TournamentOrganizer", "Scorer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "authHandle", "credentialVersion", "role", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail of score changes and system actions",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "action", "entityType", "entityId", "summary", "actorEmail", "actorUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/tournaments/{tournamentId}": { "schema": { "$ref": "#/entities/Tournament" }, "description": "Independent tournament records" },
+    "/groups/{groupId}": { "schema": { "$ref": "#/entities/Group" }, "description": "Tournament groups" },
+    "/players/{playerDocId}": { "schema": { "$ref": "#/entities/Player" }, "description": "Official tournament player records" },
+    "/participants/{participantId}": { "schema": { "$ref": "#/entities/Participant" }, "description": "Private participant records with mobile PII" },
+    "/fantasyTeams/{teamId}": { "schema": { "$ref": "#/entities/FantasyTeam" }, "description": "Participant fantasy team selections" },
+    "/matches/{matchId}": { "schema": { "$ref": "#/entities/Match" }, "description": "Match schedules and statuses" },
+    "/matchScorecards/{scorecardId}": { "schema": { "$ref": "#/entities/MatchScorecard" }, "description": "Scorecard publication and lock metadata" },
+    "/playerMatchStats/{statId}": { "schema": { "$ref": "#/entities/PlayerMatchStat" }, "description": "Raw player match performances" },
+    "/playerFantasyPoints/{pointId}": { "schema": { "$ref": "#/entities/PlayerFantasyPoint" }, "description": "Calculated player fantasy points per match" },
+    "/participantMatchPoints/{pmpId}": { "schema": { "$ref": "#/entities/ParticipantMatchPoint" }, "description": "Calculated participant points per match" },
+    "/leaderboards/{entryId}": { "schema": { "$ref": "#/entities/LeaderboardEntry" }, "description": "Publicly readable leaderboard standings without PII" },
+    "/scoringRules/{ruleId}": { "schema": { "$ref": "#/entities/ScoringRuleConfig" }, "description": "Configurable scoring engine rules per tournament and format" },
+    "/administrators/{adminKey}": { "schema": { "$ref": "#/entities/Administrator" }, "description": "Authorized admin accounts and roles" },
+    "/adminDirectory/{uid}": { "schema": { "$ref": "#/entities/AdminDirectory" }, "description": "UID-indexed role verification for credential admins" },
+    "/adminLoginIndex/{adminIdKey}": { "schema": { "$ref": "#/entities/AdminLoginIndex" }, "description": "Non-PII ID login index for credential admins" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit trail" }
+  }
+}
