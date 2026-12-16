@@ -417,7 +417,7 @@ function MainApp() {
         <header className="bg-slate-950 text-white border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/src/assets/images/cricket_championship_crest_1797360708453.jpg"
+              src={`${import.meta.env.BASE_URL}src/assets/images/cricket_championship_crest_1797360708453.jpg`}
               alt="Cricket Sirf Cricket Fantasy Crest"
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover border border-slate-700 shrink-0"
@@ -511,7 +511,7 @@ function MainApp() {
               </div>
             ) : (
               <img
-                src="/src/assets/images/cricket_stadium_twilight_1797360710268.jpg"
+                src={`${import.meta.env.BASE_URL}src/assets/images/cricket_stadium_twilight_1797360710268.jpg`}
                 alt="Cricket Sirf Cricket Fantasy stadium under floodlights"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgFailed(true)}
@@ -799,7 +799,7 @@ function MainApp() {
       <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-slate-950 text-slate-200 border-r border-slate-800 shrink-0">
         <div className="px-5 py-5 border-b border-slate-800 flex items-center gap-3">
           <img
-            src="/src/assets/images/cricket_championship_crest_1797360708453.jpg"
+            src={`${import.meta.env.BASE_URL}src/assets/images/cricket_championship_crest_1797360708453.jpg`}
             alt="Cricket Sirf Cricket Fantasy Crest"
             referrerPolicy="no-referrer"
             className="w-9 h-9 rounded-lg object-cover border border-slate-700 shrink-0"

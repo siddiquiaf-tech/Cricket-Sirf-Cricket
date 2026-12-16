@@ -172,7 +172,7 @@ export function LiveLeaderboardView({
       {/* Stadium Hero Banner */}
       <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 text-white">
         <img
-          src="/src/assets/images/cricket_stadium_twilight_1797360710268.jpg"
+          src={`${import.meta.env.BASE_URL}src/assets/images/cricket_stadium_twilight_1797360710268.jpg`}
           alt="Cricket stadium floodlights"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover opacity-35"
@@ -180,7 +180,7 @@ export function LiveLeaderboardView({
         <div className="relative bg-gradient-to-r from-slate-950/95 via-slate-900/85 to-slate-950/75 p-6 lg:p-8 flex flex-wrap items-center justify-between gap-6">
           <div className="flex items-center gap-4">
             <img
-              src="/src/assets/images/cricket_championship_crest_1797360708453.jpg"
+              src={`${import.meta.env.BASE_URL}src/assets/images/cricket_championship_crest_1797360708453.jpg`}
               alt="Championship trophy crest"
               referrerPolicy="no-referrer"
               className="w-16 h-16 rounded-xl object-cover border border-slate-700 shrink-0"
