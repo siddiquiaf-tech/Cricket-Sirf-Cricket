@@ -447,6 +447,10 @@ function MainApp() {
     setActiveTab('dashboard');
   };
 
+  const handleOpenParticipantProfile = useCallback((pid: string) => {
+    setProfileParticipantId(pid);
+  }, []);
+
   const handleOpenScorecard = (matchId: string) => {
     setSelectedMatchIdForScorecard(matchId);
     setActiveTab('scorecard');
@@ -693,7 +697,7 @@ function MainApp() {
                 matches={matches}
                 leaderboard={leaderboard}
                 participantMatchPoints={participantMatchPoints}
-                onOpenParticipantProfile={(pid) => setProfileParticipantId(pid)}
+                onOpenParticipantProfile={handleOpenParticipantProfile}
                 onOpenScorecard={() => undefined}
                 onNavigateTab={(tab) => setActiveTab(tab as NavTab)}
                 onLoadSampleWorkflow={() => undefined}
@@ -1194,7 +1198,7 @@ function MainApp() {
               matches={matches}
               leaderboard={leaderboard}
               participantMatchPoints={participantMatchPoints}
-              onOpenParticipantProfile={(pid) => setProfileParticipantId(pid)}
+              onOpenParticipantProfile={handleOpenParticipantProfile}
               onOpenScorecard={handleOpenScorecard}
               onNavigateTab={(tab) => setActiveTab(tab as NavTab)}
               onLoadSampleWorkflow={handleLoadSampleWorkflow}
@@ -1238,7 +1242,7 @@ function MainApp() {
               players={players}
               leaderboard={leaderboard}
               onRefresh={refreshTournamentData}
-              onOpenParticipantProfile={(pid) => setProfileParticipantId(pid)}
+              onOpenParticipantProfile={handleOpenParticipantProfile}
               onToast={addToast}
             />
           )}
@@ -1280,7 +1284,9 @@ function MainApp() {
           {activeTab === 'scoring' && (
             <ScoringRulesConfig
               tournament={activeTournament}
+              players={players}
               onRefresh={refreshTournamentData}
+              onTournamentUpdated={loadTournamentsList}
               onToast={addToast}
             />
           )}

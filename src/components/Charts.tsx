@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { CricketMatch, LeaderboardEntry, ParticipantMatchPoint } from '../types/fantasy';
+import { getEffectiveKnownGroups, resolveParticipantGroups } from '../lib/groupUtils';
 
 interface ChartProps {
   leaderboard: LeaderboardEntry[];
   matches: CricketMatch[];
   participantMatchPoints: ParticipantMatchPoint[];
+  tournamentGroups?: string[];
 }
 
 export function PerformanceAnalyticsCharts({
   leaderboard,
   matches,
   participantMatchPoints,
+  tournamentGroups = [],
 }: ChartProps) {
   const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
@@ -37,13 +40,20 @@ export function PerformanceAnalyticsCharts({
   const maxBucket = Math.max(...buckets.map((b) => b.count), 1);
 
   // 2. Group-wise Average Points
+  const effectiveKnownGroups = getEffectiveKnownGroups(
+    tournamentGroups,
+    leaderboard.map((e) => e.groupName)
+  );
   const groupTotals = new Map<string, { sum: number; count: number }>();
   leaderboard.forEach((e) => {
-    const g = e.groupName || 'Unassigned';
-    const cur = groupTotals.get(g) || { sum: 0, count: 0 };
-    cur.sum += e.totalPoints;
-    cur.count += 1;
-    groupTotals.set(g, cur);
+    const resolved = resolveParticipantGroups(e.groupName, effectiveKnownGroups);
+    const groupsForEntry = resolved.length > 0 ? resolved : ['Unassigned'];
+    groupsForEntry.forEach((g) => {
+      const cur = groupTotals.get(g) || { sum: 0, count: 0 };
+      cur.sum += e.totalPoints;
+      cur.count += 1;
+      groupTotals.set(g, cur);
+    });
   });
   const groupStats = Array.from(groupTotals.entries())
     .map(([group, val]) => ({

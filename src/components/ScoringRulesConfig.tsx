@@ -1,23 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import { RefreshCw, RotateCcw, Save } from 'lucide-react';
-import { ScoringRules, Tournament, TournamentFormat } from '../types/fantasy';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Award, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { Player, ScoringRules, Tournament, TournamentFormat } from '../types/fantasy';
 import {
   fetchScoringRuleConfig,
   recalculateAllMatchesWithCurrentRules,
+  recalculateTournamentStandings,
   saveScoringRuleConfig,
+  updateTournament,
 } from '../lib/firestoreService';
 import { getDefaultScoringRules } from '../lib/scoringEngine';
 import { EmptyState } from './UiPrimitives';
 
 interface ScoringRulesConfigProps {
   tournament: Tournament | null;
+  players?: Player[];
   onRefresh: () => Promise<void>;
+  onTournamentUpdated?: () => Promise<void>;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
-export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRulesConfigProps) {
+export function ScoringRulesConfig({
+  tournament,
+  players = [],
+  onRefresh,
+  onTournamentUpdated,
+  onToast,
+}: ScoringRulesConfigProps) {
   const [format, setFormat] = useState<TournamentFormat>(tournament?.format || 'T20');
   const [rules, setRules] = useState<ScoringRules>(getDefaultScoringRules(tournament?.format || 'T20'));
+  const [mosPlayerId, setMosPlayerId] = useState<string>(tournament?.manOfSeriesPlayerId || '');
+  const [finalWinningTeam, setFinalWinningTeam] = useState<string>(tournament?.finalWinningTeam || '');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
@@ -25,8 +37,13 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
   useEffect(() => {
     if (tournament) {
       setFormat(tournament.format);
+      setMosPlayerId(tournament.manOfSeriesPlayerId || '');
+      setFinalWinningTeam(tournament.finalWinningTeam || '');
+    } else {
+      setMosPlayerId('');
+      setFinalWinningTeam('');
     }
-  }, [tournament?.id]);
+  }, [tournament?.id, tournament?.manOfSeriesPlayerId, tournament?.finalWinningTeam]);
 
   useEffect(() => {
     if (!tournament) return;
@@ -45,6 +62,20 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
     };
   }, [tournament?.id, format]);
 
+  const teamOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    const addTeam = (raw: string | undefined) => {
+      const t = (raw || '').trim();
+      if (!t) return;
+      const key = t.toLowerCase();
+      if (!seen.has(key)) seen.set(key, t);
+    };
+    (tournament?.teams || []).forEach(addTeam);
+    players.forEach((p) => addTeam(p.country));
+    addTeam(finalWinningTeam);
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  }, [tournament?.teams, players, finalWinningTeam]);
+
   const updateField = (key: keyof ScoringRules, value: number | boolean) => {
     setRules((prev) => ({ ...prev, [key]: value }));
   };
@@ -55,10 +86,50 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
     if (recalculateAfter) setRecalculating(true);
     try {
       await saveScoringRuleConfig(tournament.id, format, rules);
+
+      const prevMos = (tournament.manOfSeriesPlayerId || '').trim();
+      const prevFinalWinner = (tournament.finalWinningTeam || '').trim();
+      const nextMos = mosPlayerId.trim();
+      const nextFinalWinner = finalWinningTeam.trim();
+      const outcomesChanged = nextMos !== prevMos || nextFinalWinner !== prevFinalWinner;
+
+      let effectiveTournament = tournament;
+      if (outcomesChanged) {
+        const mosPlayerName = nextMos
+          ? players.find((p) => p.playerId === nextMos)?.name || tournament.manOfSeriesPlayerName || ''
+          : '';
+        await updateTournament(
+          tournament.id,
+          {
+            manOfSeriesPlayerId: nextMos,
+            manOfSeriesPlayerName: mosPlayerName,
+            finalWinningTeam: nextFinalWinner,
+          },
+          tournament
+        );
+        effectiveTournament = {
+          ...tournament,
+          manOfSeriesPlayerId: nextMos,
+          manOfSeriesPlayerName: mosPlayerName,
+          finalWinningTeam: nextFinalWinner,
+        };
+      }
+
       if (recalculateAfter) {
-        await recalculateAllMatchesWithCurrentRules(tournament);
+        await recalculateAllMatchesWithCurrentRules(effectiveTournament);
+        if (outcomesChanged) {
+          await onTournamentUpdated?.();
+        }
         await onRefresh();
-        onToast('success', `Saved ${format} rules and recalculated all completed matches.`);
+        onToast('success', `Saved ${format} rules, tournament awards, and recalculated all points & standings.`);
+      } else if (outcomesChanged) {
+        await recalculateTournamentStandings(
+          tournament.id,
+          'Updated Man of the Series / Final Winning Team outcomes'
+        );
+        await onTournamentUpdated?.();
+        await onRefresh();
+        onToast('success', `Saved ${format} rules and recalculated tournament award points.`);
       } else {
         onToast('success', `Saved ${format} scoring rules.`);
       }
@@ -85,7 +156,7 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
       <input
         type="number"
         step="0.5"
-        value={Number(rules[field])}
+        value={Number(rules[field] ?? 0)}
         onChange={(e) => updateField(field, Number(e.target.value))}
         className="w-24 px-2.5 py-1 text-sm text-right font-mono tabular-nums border border-slate-200 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
       />
@@ -98,7 +169,7 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Fantasy Scoring Engine Rules</h1>
           <p className="text-sm text-slate-500">
-            {tournament.name} · Configure custom point multipliers, milestones, economy, and strike rate thresholds.
+            {tournament.name} · Configure point multipliers, Man of the Match (MOM), Man of the Series (MOS), and Final Winning Team bonuses.
           </p>
         </div>
 
@@ -162,7 +233,7 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
             <NumField label="Strike Rate < 50 Penalty" field="srBelow50Penalty" />
           </div>
 
-          {/* Bowling, Fielding & Match Rules */}
+          {/* Bowling, Fielding & Match/Tournament Rules */}
           <div className="space-y-5">
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
               <h2 className="text-sm font-bold text-slate-900 pb-2 border-b border-slate-200">
@@ -184,15 +255,70 @@ export function ScoringRulesConfig({ tournament, onRefresh, onToast }: ScoringRu
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
               <h2 className="text-sm font-bold text-slate-900 pb-2 border-b border-slate-200">
-                Fielding & Match Bonuses
+                Fielding, Match & Tournament Awards
               </h2>
               <NumField label="Playing XI Appearance Bonus" field="playingXIBonus" />
               <NumField label="Catch Points" field="catchPoints" />
               <NumField label="3+ Catches Bonus" field="threeCatchBonus" />
               <NumField label="Run Out Points" field="runOutPoints" />
               <NumField label="Stumping Points" field="stumpingPoints" />
-              <NumField label="Player of the Match Bonus" field="playerOfMatchBonus" />
-              <NumField label="Winning Team Player Bonus" field="winningTeamBonus" />
+              <NumField label="Man of the Match (MOM) Bonus" field="playerOfMatchBonus" />
+              <NumField label="Winning Team Player Bonus (Per Match)" field="winningTeamBonus" />
+              <NumField label="Man of the Series (MOS) Bonus" field="manOfSeriesBonus" />
+              <NumField label="Final Winning Team Prediction Bonus" field="finalWinningTeamBonus" />
+            </div>
+
+            <div className="bg-white border border-emerald-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
+                <Award className="w-4 h-4 text-emerald-700" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Tournament Outcomes (MOS & Final Winning Team)
+                </h2>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Man of the Series (MOS) Player
+                  </label>
+                  <select
+                    value={mosPlayerId}
+                    onChange={(e) => setMosPlayerId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Not Decided Yet --</option>
+                    {players.map((p) => (
+                      <option key={p.id} value={p.playerId}>
+                        #{p.playerId} {p.name} ({p.country})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Adds MOS Bonus ({Number(rules.manOfSeriesBonus ?? 0)} pts) to this player and every participant holding them.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Final Winning Team
+                  </label>
+                  <select
+                    value={finalWinningTeam}
+                    onChange={(e) => setFinalWinningTeam(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Not Decided Yet --</option>
+                    {teamOptions.map((team) => (
+                      <option key={team} value={team}>
+                        {team}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Adds Final Winning Team Bonus ({Number(rules.finalWinningTeamBonus ?? 0)} pts) to participants whose Winner Prediction matches.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

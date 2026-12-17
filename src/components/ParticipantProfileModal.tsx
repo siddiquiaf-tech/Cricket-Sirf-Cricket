@@ -172,7 +172,7 @@ export function ParticipantProfileModal({
                   <div className="text-2xl font-bold font-mono tabular-nums text-slate-900">
                     #{entry.groupPosition}
                   </div>
-                  <div className="text-xs text-slate-500">{entry.groupName}</div>
+                  <div className="text-xs text-slate-500">{entry.groupName || 'Unassigned'}</div>
                 </div>
                 <div className="bg-slate-900 text-white rounded-lg p-3">
                   <div className="text-xs text-slate-300">Total Fantasy Points</div>
@@ -180,6 +180,11 @@ export function ParticipantProfileModal({
                     {entry.totalPoints}
                   </div>
                   <div className="text-xs text-slate-300">Latest match: +{entry.latestMatchPoints}</div>
+                  {(entry.tournamentBonusPoints || 0) !== 0 && (
+                    <div className="text-[11px] text-emerald-300 font-medium mt-0.5">
+                      {(entry.tournamentBonusPoints || 0) > 0 ? `+${entry.tournamentBonusPoints}` : entry.tournamentBonusPoints} tournament bonus (MOS / Final Winner)
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
                   <div className="text-xs text-slate-500">Matches Completed</div>

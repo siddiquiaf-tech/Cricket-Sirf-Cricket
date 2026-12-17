@@ -530,7 +530,7 @@ export function ScorecardEntry({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Player of the Match</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Man of the Match (MOM)</label>
                 <select
                   disabled={isLocked}
                   value={pomId}

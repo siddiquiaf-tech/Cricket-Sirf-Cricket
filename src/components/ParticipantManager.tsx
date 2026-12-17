@@ -15,6 +15,11 @@ import {
   validateParticipantImportRows,
 } from '../lib/excelAndPdf';
 import { ConfirmModal, EmptyState } from './UiPrimitives';
+import {
+  collectAvailableGroups,
+  getEffectiveKnownGroups,
+  matchesGroupFilter,
+} from '../lib/groupUtils';
 
 interface ParticipantManagerProps {
   tournament: Tournament | null;
@@ -59,17 +64,29 @@ export function ParticipantManager({
   const lbMap = useMemo(() => new Map(leaderboard.map((l) => [l.participantId, l])), [leaderboard]);
   const playerMap = useMemo(() => new Map(players.map((p) => [p.playerId, p])), [players]);
 
-  const groups = useMemo(() => {
-    const s = new Set<string>(tournament?.groups || []);
-    participants.forEach((p) => {
-      if (p.groupName) s.add(p.groupName);
-    });
-    return ['All Groups', ...Array.from(s).sort()];
-  }, [tournament, participants]);
+  const effectiveKnownGroups = useMemo(
+    () =>
+      getEffectiveKnownGroups(
+        tournament?.groups || [],
+        participants.map((p) => p.groupName)
+      ),
+    [tournament, participants]
+  );
+
+  const groups = useMemo(
+    () =>
+      collectAvailableGroups(
+        tournament?.groups || [],
+        participants.map((p) => p.groupName)
+      ),
+    [tournament, participants]
+  );
 
   const filtered = useMemo(() => {
     return participants.filter((p) => {
-      if (groupFilter !== 'All Groups' && p.groupName !== groupFilter) return false;
+      if (groupFilter !== 'All Groups' && !matchesGroupFilter(p.groupName, groupFilter, effectiveKnownGroups)) {
+        return false;
+      }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return (
@@ -80,7 +97,7 @@ export function ParticipantManager({
       }
       return true;
     });
-  }, [participants, groupFilter, search]);
+  }, [participants, groupFilter, effectiveKnownGroups, search]);
 
   const previewRows: ParsedParticipantPreviewRow[] = useMemo(() => {
     if (!mapping || importRows.length === 0) return [];

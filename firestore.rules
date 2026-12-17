@@ -95,7 +95,7 @@ service cloud.firestore {
     // Entity validators
     function isValidTournament(d) {
       return d.keys().hasAll(['name', 'year', 'format', 'teams', 'groups', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['name', 'year', 'format', 'teams', 'groups', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'year', 'format', 'teams', 'groups', 'startDate', 'endDate', 'status', 'manOfSeriesPlayerId', 'manOfSeriesPlayerName', 'finalWinningTeam', 'createdBy', 'createdAt', 'updatedAt'])
         && isStr(d.name, 2, 120)
         && d.year is int && d.year >= 1990 && d.year <= 2100
         && d.format in ['T20', 'ODI', 'Test', 'Other']
@@ -106,6 +106,9 @@ service cloud.firestore {
         && isStr(d.startDate, 0, 20)
         && isStr(d.endDate, 0, 20)
         && d.status in ['Active', 'Upcoming', 'Closed']
+        && (!('manOfSeriesPlayerId' in d) || isStr(d.manOfSeriesPlayerId, 0, 64))
+        && (!('manOfSeriesPlayerName' in d) || isStr(d.manOfSeriesPlayerName, 0, 120))
+        && (!('finalWinningTeam' in d) || isStr(d.finalWinningTeam, 0, 80))
         && isStr(d.createdBy, 1, 128)
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -282,7 +285,7 @@ service cloud.firestore {
 
     function isValidLeaderboardEntry(d) {
       return d.keys().hasAll(['tournamentId', 'participantId', 'sn', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'totalPoints', 'latestMatchPoints', 'matchesPlayed', 'currentPosition', 'previousPosition', 'groupPosition', 'previousGroupPosition', 'selectedPlayerIds', 'matchPointsHistory', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['tournamentId', 'participantId', 'sn', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'totalPoints', 'latestMatchPoints', 'matchesPlayed', 'currentPosition', 'previousPosition', 'groupPosition', 'previousGroupPosition', 'selectedPlayerIds', 'matchPointsHistory', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['tournamentId', 'participantId', 'sn', 'participantName', 'teamName', 'groupName', 'winnerPrediction', 'totalPoints', 'latestMatchPoints', 'matchesPlayed', 'currentPosition', 'previousPosition', 'groupPosition', 'previousGroupPosition', 'tournamentBonusPoints', 'selectedPlayerIds', 'matchPointsHistory', 'createdAt', 'updatedAt'])
         && isValidId(d.tournamentId)
         && isValidId(d.participantId)
         && d.sn is number
@@ -292,6 +295,7 @@ service cloud.firestore {
         && isStr(d.winnerPrediction, 0, 80)
         && d.totalPoints is number
         && d.latestMatchPoints is number
+        && (!('tournamentBonusPoints' in d) || d.tournamentBonusPoints is number)
         && isNonNegNum(d.matchesPlayed)
         && isNonNegNum(d.currentPosition)
         && isNonNegNum(d.previousPosition)

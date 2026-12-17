@@ -33,7 +33,13 @@ import {
   OperationType,
   sanitizeId,
 } from './firebase';
-import { calculatePlayerMatchFantasyPoints, getDefaultScoringRules } from './scoringEngine';
+import {
+  calculatePlayerMatchFantasyPoints,
+  calculateTournamentAwardBonuses,
+  getDefaultScoringRules,
+  mergeScoringRulesWithDefaults,
+} from './scoringEngine';
+import { resolveParticipantGroups } from './groupUtils';
 import {
   AdministratorRecord,
   AdminRole,
@@ -236,6 +242,9 @@ export async function createTournament(
     startDate: input.startDate.slice(0, 20),
     endDate: input.endDate.slice(0, 20),
     status: input.status,
+    manOfSeriesPlayerId: (input.manOfSeriesPlayerId || '').trim().slice(0, 64),
+    manOfSeriesPlayerName: (input.manOfSeriesPlayerName || '').trim().slice(0, FIELD_LIMITS.NAME_MAX),
+    finalWinningTeam: (input.finalWinningTeam || '').trim().slice(0, FIELD_LIMITS.SHORT_MAX),
     createdBy: uid.slice(0, 128),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -289,6 +298,9 @@ export async function updateTournament(
     startDate: (updates.startDate ?? existingTournament.startDate).slice(0, 20),
     endDate: (updates.endDate ?? existingTournament.endDate).slice(0, 20),
     status: updates.status ?? existingTournament.status,
+    manOfSeriesPlayerId: (updates.manOfSeriesPlayerId ?? existingTournament.manOfSeriesPlayerId ?? '').trim().slice(0, 64),
+    manOfSeriesPlayerName: (updates.manOfSeriesPlayerName ?? existingTournament.manOfSeriesPlayerName ?? '').trim().slice(0, FIELD_LIMITS.NAME_MAX),
+    finalWinningTeam: (updates.finalWinningTeam ?? existingTournament.finalWinningTeam ?? '').trim().slice(0, FIELD_LIMITS.SHORT_MAX),
     createdBy: existingTournament.createdBy,
     updatedAt: serverTimestamp(),
   };
@@ -594,7 +606,16 @@ export async function bulkImportParticipants(
   let updated = 0;
   let skipped = 0;
 
-  const newGroups = new Set(tournament.groups);
+  const knownFromDbAndBatch = [
+    ...existingParticipants.map((p) => p.groupName),
+    ...records.map((r) => r.groupName),
+  ].filter((g) => g.trim().length > 0);
+  const newGroups = new Set<string>();
+  existingParticipants.forEach((p) => {
+    if (p.groupName.trim()) {
+      resolveParticipantGroups(p.groupName, knownFromDbAndBatch).forEach((g) => newGroups.add(g));
+    }
+  });
 
   for (const rec of records) {
     const existing = byImportKey.get(rec.importKey);
@@ -604,7 +625,7 @@ export async function bulkImportParticipants(
     }
 
     if (rec.groupName.trim()) {
-      newGroups.add(rec.groupName.trim());
+      resolveParticipantGroups(rec.groupName, knownFromDbAndBatch).forEach((g) => newGroups.add(g));
     }
 
     const participantId = existing
@@ -618,7 +639,7 @@ export async function bulkImportParticipants(
       teamName: rec.teamName.trim().slice(0, FIELD_LIMITS.NAME_MAX),
       mobile: rec.mobile.trim().slice(0, FIELD_LIMITS.MOBILE_MAX),
       winnerPrediction: rec.winnerPrediction.trim().slice(0, FIELD_LIMITS.SHORT_MAX),
-      groupName: rec.groupName.trim().slice(0, FIELD_LIMITS.SHORT_MAX) || 'Group A',
+      groupName: rec.groupName.trim().slice(0, FIELD_LIMITS.SHORT_MAX),
       selectedPlayerIds: rec.selectedPlayerIds.map((id) => sanitizeId(id)).slice(0, 20),
       importKey: rec.importKey.slice(0, 180),
       updatedAt: serverTimestamp(),
@@ -754,6 +775,17 @@ export async function updateParticipantRecord(
     if (lbSnap.exists()) {
       await updateDoc(doc(db, 'leaderboards', lbId), {
         sn: merged.sn,
+        participantName: merged.name,
+        teamName: merged.teamName,
+        groupName: merged.groupName,
+        winnerPrediction: merged.winnerPrediction,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const ftId = sanitizeId(`${tournamentId}_ft_${participant.id}`);
+    const ftSnap = await getDoc(doc(db, 'fantasyTeams', ftId));
+    if (ftSnap.exists()) {
+      await updateDoc(doc(db, 'fantasyTeams', ftId), {
         participantName: merged.name,
         teamName: merged.teamName,
         groupName: merged.groupName,
@@ -922,7 +954,12 @@ export async function fetchScoringRuleConfig(
   try {
     const snap = await getDoc(doc(db, 'scoringRules', ruleId));
     if (snap.exists()) {
-      return { id: snap.id, ...(snap.data() as Omit<ScoringRuleConfig, 'id'>) };
+      const data = snap.data() as Omit<ScoringRuleConfig, 'id'>;
+      return {
+        id: snap.id,
+        ...data,
+        rules: mergeScoringRulesWithDefaults(format, data.rules),
+      };
     }
     return {
       id: ruleId,
@@ -1373,8 +1410,9 @@ export async function recalculateTournamentStandings(
   reason = 'Recalculated standings'
 ): Promise<void> {
   try {
-    const [players, participants, matches, allPfp, existingPmpSnap, existingLbSnap, existingFtSnap] =
+    const [tournamentSnap, players, participants, matches, allPfp, existingPmpSnap, existingLbSnap, existingFtSnap] =
       await Promise.all([
+        getDoc(doc(db, 'tournaments', tournamentId)),
         fetchPlayers(tournamentId),
         fetchParticipants(tournamentId),
         fetchMatches(tournamentId),
@@ -1383,6 +1421,11 @@ export async function recalculateTournamentStandings(
         getDocs(query(collection(db, 'leaderboards'), where('tournamentId', '==', tournamentId))),
         getDocs(query(collection(db, 'fantasyTeams'), where('tournamentId', '==', tournamentId))),
       ]);
+
+    const tournamentObj: Tournament | null = tournamentSnap.exists()
+      ? { id: tournamentSnap.id, ...(tournamentSnap.data() as Omit<Tournament, 'id'>) }
+      : null;
+    const ruleCfg = await fetchScoringRuleConfig(tournamentId, tournamentObj?.format || 'T20');
 
     const existingPmpMap = new Map(existingPmpSnap.docs.map((d) => [d.id, d.data()]));
     const existingLbMap = new Map(existingLbSnap.docs.map((d) => [d.id, d.data()]));
@@ -1422,10 +1465,14 @@ export async function recalculateTournamentStandings(
 
     const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
-    // 1. Update player aggregate points & matchesPlayed
+    // 1. Update player aggregate points (including Man of the Series bonus if awarded) & matchesPlayed
+    const mosPlayerId = (tournamentObj?.manOfSeriesPlayerId || '').trim();
+    const mosBonusForPlayer = Number(ruleCfg.rules.manOfSeriesBonus) || 0;
     for (const pl of players) {
       const agg = playerTotals.get(pl.playerId) || { total: 0, matches: 0 };
-      if (pl.totalPoints !== agg.total || pl.matchesPlayed !== agg.matches) {
+      const mosExtra = mosPlayerId && pl.playerId === mosPlayerId ? mosBonusForPlayer : 0;
+      const totalWithMos = agg.total + mosExtra;
+      if (pl.totalPoints !== totalWithMos || pl.matchesPlayed !== agg.matches) {
         ops.push((b) =>
           b.update(doc(db, 'players', pl.id), {
             tournamentId: pl.tournamentId,
@@ -1438,7 +1485,7 @@ export async function recalculateTournamentStandings(
             imageUrl: pl.imageUrl || '',
             status: pl.status,
             selectionCount: pl.selectionCount,
-            totalPoints: agg.total,
+            totalPoints: totalWithMos,
             matchesPlayed: agg.matches,
             updatedAt: serverTimestamp(),
           })
@@ -1478,9 +1525,14 @@ export async function recalculateTournamentStandings(
 
       const group = new Map<string, number>();
       const byGroup = new Map<string, Array<{ id: string; score: number }>>();
+      const allKnownGroups = items.map((i) => i.group).filter(Boolean);
       sorted.forEach((item) => {
-        if (!byGroup.has(item.group)) byGroup.set(item.group, []);
-        byGroup.get(item.group)!.push({ id: item.id, score: item.score });
+        const resolved = resolveParticipantGroups(item.group, allKnownGroups);
+        const groupsForItem = resolved.length > 0 ? resolved : [item.group];
+        groupsForItem.forEach((g) => {
+          if (!byGroup.has(g)) byGroup.set(g, []);
+          byGroup.get(g)!.push({ id: item.id, score: item.score });
+        });
       });
       byGroup.forEach((list) => {
         let gPrevScore: number | null = null;
@@ -1489,7 +1541,9 @@ export async function recalculateTournamentStandings(
           const rank = gPrevScore !== null && item.score === gPrevScore ? gPrevRank : idx + 1;
           gPrevScore = item.score;
           gPrevRank = rank;
-          group.set(item.id, rank);
+          if (!group.has(item.id)) {
+            group.set(item.id, rank);
+          }
         });
       });
 
@@ -1601,6 +1655,16 @@ export async function recalculateTournamentStandings(
       }
     }
 
+    // Apply tournament-level bonuses (Man of the Series + Final Winning Team prediction)
+    const tournamentBonusByParticipant = new Map<string, number>();
+    for (const part of participants) {
+      const { totalBonusPoints } = calculateTournamentAwardBonuses(part, tournamentObj, ruleCfg.rules);
+      tournamentBonusByParticipant.set(part.id, totalBonusPoints);
+      if (totalBonusPoints !== 0) {
+        cumulativeByParticipant.set(part.id, (cumulativeByParticipant.get(part.id) || 0) + totalBonusPoints);
+      }
+    }
+
     // 3. Final rankings -> update leaderboards and fantasyTeams
     const finalRanks = assignCompetitionRanks(
       participants.map((p) => ({
@@ -1616,6 +1680,7 @@ export async function recalculateTournamentStandings(
       const hist = historyByParticipant.get(part.id) || [];
       const totalPoints = cumulativeByParticipant.get(part.id) || 0;
       const latestMatchPoints = hist.length > 0 ? hist[hist.length - 1].points : 0;
+      const tournamentBonusPoints = tournamentBonusByParticipant.get(part.id) || 0;
       const currentPos = finalRanks.overall.get(part.id) || 1;
       const prevPos =
         completedMatches.length <= 1
@@ -1639,6 +1704,7 @@ export async function recalculateTournamentStandings(
         winnerPrediction: part.winnerPrediction,
         totalPoints,
         latestMatchPoints,
+        tournamentBonusPoints,
         matchesPlayed: completedMatches.length,
         currentPosition: currentPos,
         previousPosition: prevPos,
@@ -2119,7 +2185,7 @@ export async function seedSampleTournamentWorkflow(): Promise<Tournament> {
     year: 2026,
     format: 'T20',
     teams: ['India', 'Australia', 'England', 'Pakistan', 'South Africa', 'New Zealand'],
-    groups: ['Group A', 'Group B', 'Group C'],
+    groups: ['A', 'B', 'C'],
     startDate: '2026-03-01',
     endDate: '2026-03-29',
     status: 'Active',
@@ -2173,15 +2239,15 @@ export async function seedSampleTournamentWorkflow(): Promise<Tournament> {
   const seededPlayers = await fetchPlayers(tournament.id);
 
   const sampleParticipants = [
-    { sn: 1, name: 'Aarav Mehta', teamName: 'Mumbai Mavericks', mobile: '+91-9820111001', winnerPrediction: 'India', groupName: 'Group A', selectedPlayerIds: ['1','2','3','4','5','7','8','10','13','15','18','20','23','24','28'] },
-    { sn: 2, name: 'Zainab Khan', teamName: 'Lahore Lions XI', mobile: '+92-3001112002', winnerPrediction: 'Pakistan', groupName: 'Group A', selectedPlayerIds: ['1','3','6','8','12','13','18','19','20','21','22','24','26','27','28'] },
-    { sn: 3, name: 'Liam O’Connor', teamName: 'Melbourne Strikers', mobile: '+61-4120003003', winnerPrediction: 'Australia', groupName: 'Group A', selectedPlayerIds: ['2','3','7','8','9','10','11','12','13','15','16','24','26','27','30'] },
-    { sn: 4, name: 'Priya Nair', teamName: 'Chennai Super Stars', mobile: '+91-9840111004', winnerPrediction: 'India', groupName: 'Group B', selectedPlayerIds: ['1','2','3','4','5','6','12','13','17','19','20','23','25','28','30'] },
-    { sn: 5, name: 'Oliver Grant', teamName: 'London Royals', mobile: '+44-7700900505', winnerPrediction: 'England', groupName: 'Group B', selectedPlayerIds: ['1','3','7','8','13','14','15','16','17','20','23','24','26','27','29'] },
-    { sn: 6, name: 'Tariq Mahmood', teamName: 'Karachi Kingsmen', mobile: '+92-3214446006', winnerPrediction: 'Pakistan', groupName: 'Group B', selectedPlayerIds: ['3','4','6','10','13','15','18','19','20','21','22','23','24','27','28'] },
-    { sn: 7, name: 'Ananya Verma', teamName: 'Bengaluru Titans', mobile: '+91-9900222707', winnerPrediction: 'India', groupName: 'Group C', selectedPlayerIds: ['1','2','3','4','6','8','9','10','13','15','19','21','24','28','29'] },
-    { sn: 8, name: 'Daniel Van Dijk', teamName: 'Cape Proteas XI', mobile: '+27-825558008', winnerPrediction: 'South Africa', groupName: 'Group C', selectedPlayerIds: ['1','3','7','10','13','15','18','20','23','24','25','26','27','28','30'] },
-    { sn: 9, name: 'Sophie Mitchell', teamName: 'Auckland Blackcaps', mobile: '+64-215559009', winnerPrediction: 'New Zealand', groupName: 'Group C', selectedPlayerIds: ['1','3','7','8','12','13','16','20','23','24','26','27','28','29','30'] },
+    { sn: 1, name: 'Aarav Mehta', teamName: 'Mumbai Mavericks', mobile: '+91-9820111001', winnerPrediction: 'India', groupName: 'A', selectedPlayerIds: ['1','2','3','4','5','7','8','10','13','15','18','20','23','24','28'] },
+    { sn: 2, name: 'Zainab Khan', teamName: 'Lahore Lions XI', mobile: '+92-3001112002', winnerPrediction: 'Pakistan', groupName: 'A', selectedPlayerIds: ['1','3','6','8','12','13','18','19','20','21','22','24','26','27','28'] },
+    { sn: 3, name: 'Liam O’Connor', teamName: 'Melbourne Strikers', mobile: '+61-4120003003', winnerPrediction: 'Australia', groupName: 'A', selectedPlayerIds: ['2','3','7','8','9','10','11','12','13','15','16','24','26','27','30'] },
+    { sn: 4, name: 'Priya Nair', teamName: 'Chennai Super Stars', mobile: '+91-9840111004', winnerPrediction: 'India', groupName: 'B', selectedPlayerIds: ['1','2','3','4','5','6','12','13','17','19','20','23','25','28','30'] },
+    { sn: 5, name: 'Oliver Grant', teamName: 'London Royals', mobile: '+44-7700900505', winnerPrediction: 'England', groupName: 'B', selectedPlayerIds: ['1','3','7','8','13','14','15','16','17','20','23','24','26','27','29'] },
+    { sn: 6, name: 'Tariq Mahmood', teamName: 'Karachi Kingsmen', mobile: '+92-3214446006', winnerPrediction: 'Pakistan', groupName: 'B', selectedPlayerIds: ['3','4','6','10','13','15','18','19','20','21','22','23','24','27','28'] },
+    { sn: 7, name: 'Ananya Verma', teamName: 'Bengaluru Titans', mobile: '+91-9900222707', winnerPrediction: 'India', groupName: 'C', selectedPlayerIds: ['1','2','3','4','6','8','9','10','13','15','19','21','24','28','29'] },
+    { sn: 8, name: 'Daniel Van Dijk', teamName: 'Cape Proteas XI', mobile: '+27-825558008', winnerPrediction: 'South Africa', groupName: 'C', selectedPlayerIds: ['1','3','7','10','13','15','18','20','23','24','25','26','27','28','30'] },
+    { sn: 9, name: 'Sophie Mitchell', teamName: 'Auckland Blackcaps', mobile: '+64-215559009', winnerPrediction: 'New Zealand', groupName: 'C', selectedPlayerIds: ['1','3','7','8','12','13','16','20','23','24','26','27','28','29','30'] },
   ];
 
   await bulkImportParticipants(

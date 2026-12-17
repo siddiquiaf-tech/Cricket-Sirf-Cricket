@@ -32,7 +32,7 @@ export function TournamentManager({
   const [year, setYear] = useState(2026);
   const [format, setFormat] = useState<TournamentFormat>('T20');
   const [teamsInput, setTeamsInput] = useState('India, Australia, England, Pakistan, South Africa, New Zealand');
-  const [groupsInput, setGroupsInput] = useState('Group A, Group B, Group C');
+  const [groupsInput, setGroupsInput] = useState('');
   const [startDate, setStartDate] = useState('2026-04-01');
   const [endDate, setEndDate] = useState('2026-04-30');
   const [status, setStatus] = useState<TournamentStatus>('Active');
@@ -45,7 +45,7 @@ export function TournamentManager({
     setYear(2026);
     setFormat('T20');
     setTeamsInput('India, Australia, England, Pakistan, South Africa, New Zealand');
-    setGroupsInput('Group A, Group B, Group C');
+    setGroupsInput('');
     setStartDate('2026-04-01');
     setEndDate('2026-04-30');
     setStatus('Active');
@@ -228,6 +228,7 @@ export function TournamentManager({
                 type="text"
                 value={groupsInput}
                 onChange={(e) => setGroupsInput(e.target.value)}
+                placeholder="Optional (auto-picked from database participants)"
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -300,6 +301,15 @@ export function TournamentManager({
                   <div className="text-xs text-slate-600">
                     Groups ({t.groups.length}): {t.groups.join(', ') || 'None'}
                   </div>
+                  {(t.manOfSeriesPlayerName || t.manOfSeriesPlayerId || t.finalWinningTeam) && (
+                    <div className="text-xs text-emerald-700 font-medium">
+                      {t.manOfSeriesPlayerName || t.manOfSeriesPlayerId
+                        ? `MOS: ${t.manOfSeriesPlayerName || `#${t.manOfSeriesPlayerId}`}`
+                        : ''}
+                      {(t.manOfSeriesPlayerName || t.manOfSeriesPlayerId) && t.finalWinningTeam ? ' · ' : ''}
+                      {t.finalWinningTeam ? `Final Winner: ${t.finalWinningTeam}` : ''}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">

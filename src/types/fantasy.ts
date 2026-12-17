@@ -41,6 +41,9 @@ export interface Tournament {
   startDate: string;
   endDate: string;
   status: TournamentStatus;
+  manOfSeriesPlayerId?: string;
+  manOfSeriesPlayerName?: string;
+  finalWinningTeam?: string;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -205,9 +208,11 @@ export interface ScoringRules {
   threeCatchBonus: number;
   runOutPoints: number;
   stumpingPoints: number;
-  // Match
+  // Match & Tournament Awards
   playerOfMatchBonus: number;
   winningTeamBonus: number;
+  manOfSeriesBonus: number;
+  finalWinningTeamBonus: number;
 }
 
 export interface ScoringRuleConfig {
@@ -313,6 +318,7 @@ export interface LeaderboardEntry {
   previousGroupPosition: number;
   selectedPlayerIds: string[];
   matchPointsHistory: MatchHistoryPoint[];
+  tournamentBonusPoints?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

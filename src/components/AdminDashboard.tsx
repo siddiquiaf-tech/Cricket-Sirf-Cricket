@@ -10,6 +10,13 @@ import {
 } from '../types/fantasy';
 import { EmptyState, KpiCard } from './UiPrimitives';
 import { PerformanceAnalyticsCharts } from './Charts';
+import {
+  collectAvailableGroups,
+  computeGroupRankMaps,
+  getEffectiveKnownGroups,
+  matchesGroupFilter,
+  resolveParticipantGroups,
+} from '../lib/groupUtils';
 
 type PerformerFilter =
   | 'all'
@@ -71,13 +78,36 @@ export function AdminDashboard({
   const [sortField, setSortField] = useState<SortField>('position');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
 
-  const availableGroups = useMemo(() => {
-    const set = new Set<string>(tournament?.groups || []);
-    leaderboard.forEach((l) => {
-      if (l.groupName) set.add(l.groupName);
-    });
-    return ['All Groups', ...Array.from(set).sort()];
-  }, [tournament, leaderboard]);
+  const effectiveKnownGroups = useMemo(
+    () =>
+      getEffectiveKnownGroups(
+        tournament?.groups || [],
+        leaderboard.map((l) => l.groupName)
+      ),
+    [tournament, leaderboard]
+  );
+
+  const availableGroups = useMemo(
+    () =>
+      collectAvailableGroups(
+        tournament?.groups || [],
+        leaderboard.map((l) => l.groupName)
+      ),
+    [tournament, leaderboard]
+  );
+
+  const groupRanks = useMemo(
+    () =>
+      groupFilter === 'All Groups'
+        ? null
+        : computeGroupRankMaps(leaderboard, groupFilter, effectiveKnownGroups),
+    [leaderboard, groupFilter, effectiveKnownGroups]
+  );
+
+  const getDisplayPos = (e: LeaderboardEntry) =>
+    groupFilter === 'All Groups'
+      ? e.currentPosition
+      : groupRanks?.currentRankMap.get(e.participantId) ?? e.groupPosition;
 
   // Match summary metrics
   const completedMatches = useMemo(() => matches.filter((m) => m.status === 'Completed'), [matches]);
@@ -91,7 +121,7 @@ export function AdminDashboard({
 
   const leaderEntry = useMemo(() => {
     if (leaderboard.length === 0) return null;
-    const sorted = [...leaderboard].sort((a, b) => a.currentPosition - b.currentPosition);
+    const sorted = [...leaderboard].sort((a, b) => a.currentPosition - b.currentPosition || a.sn - b.sn);
     return sorted[0];
   }, [leaderboard]);
 
@@ -100,22 +130,26 @@ export function AdminDashboard({
   // Compute tied positions lookup
   const positionCounts = useMemo(() => {
     const counts = new Map<number, number>();
-    leaderboard.forEach((e) => {
-      const pos = groupFilter === 'All Groups' ? e.currentPosition : e.groupPosition;
+    const scoped =
+      groupFilter === 'All Groups'
+        ? leaderboard
+        : leaderboard.filter((e) => matchesGroupFilter(e.groupName, groupFilter, effectiveKnownGroups));
+    scoped.forEach((e) => {
+      const pos = getDisplayPos(e);
       counts.set(pos, (counts.get(pos) || 0) + 1);
     });
     return counts;
-  }, [leaderboard, groupFilter]);
+  }, [leaderboard, groupFilter, groupRanks, effectiveKnownGroups]);
 
   const filteredLeaderboard = useMemo(() => {
     let rows = [...leaderboard];
 
     if (groupFilter !== 'All Groups') {
-      rows = rows.filter((r) => r.groupName === groupFilter);
+      rows = rows.filter((r) => matchesGroupFilter(r.groupName, groupFilter, effectiveKnownGroups));
     }
 
     // Apply Performer quick filter before search & final sort
-    rows.sort((a, b) => a.currentPosition - b.currentPosition || a.sn - b.sn);
+    rows.sort((a, b) => getDisplayPos(a) - getDisplayPos(b) || a.sn - b.sn);
     if (performerFilter === 'top10') {
       rows = rows.slice(0, 10);
     } else if (performerFilter === 'top20') {
@@ -129,22 +163,41 @@ export function AdminDashboard({
     } else if (performerFilter === 'top3EachGroup') {
       const grouped = new Map<string, LeaderboardEntry[]>();
       rows.forEach((r) => {
-        const g = r.groupName || 'Unassigned';
-        if (!grouped.has(g)) grouped.set(g, []);
-        grouped.get(g)!.push(r);
+        const resolved = resolveParticipantGroups(r.groupName, effectiveKnownGroups);
+        const targetGroups =
+          groupFilter !== 'All Groups'
+            ? [groupFilter]
+            : resolved.length > 0
+            ? resolved
+            : ['Unassigned'];
+        targetGroups.forEach((g) => {
+          if (!grouped.has(g)) grouped.set(g, []);
+          grouped.get(g)!.push(r);
+        });
       });
+      const seenIds = new Set<string>();
       const top3List: LeaderboardEntry[] = [];
       Array.from(grouped.keys())
         .sort()
         .forEach((g) => {
-          const list = grouped.get(g)!.sort((a, b) => a.groupPosition - b.groupPosition);
-          top3List.push(...list.slice(0, 3));
+          const list = grouped
+            .get(g)!
+            .sort((a, b) => b.totalPoints - a.totalPoints || a.sn - b.sn);
+          list.slice(0, 3).forEach((entry) => {
+            if (!seenIds.has(entry.id)) {
+              seenIds.add(entry.id);
+              top3List.push(entry);
+            }
+          });
         });
       rows = top3List;
     } else if (performerFilter === 'custom') {
       const lo = Math.min(customRangeFrom, customRangeTo);
       const hi = Math.max(customRangeFrom, customRangeTo);
-      rows = rows.filter((r) => r.currentPosition >= lo && r.currentPosition <= hi);
+      rows = rows.filter((r) => {
+        const pos = getDisplayPos(r);
+        return pos >= lo && pos <= hi;
+      });
     }
 
     if (searchQuery.trim()) {
@@ -160,9 +213,7 @@ export function AdminDashboard({
     rows.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'position') {
-        const pa = groupFilter === 'All Groups' ? a.currentPosition : a.groupPosition;
-        const pb = groupFilter === 'All Groups' ? b.currentPosition : b.groupPosition;
-        cmp = pa - pb || a.sn - b.sn;
+        cmp = getDisplayPos(a) - getDisplayPos(b) || a.sn - b.sn;
       } else if (sortField === 'points') {
         cmp = a.totalPoints - b.totalPoints;
       } else {
@@ -172,7 +223,7 @@ export function AdminDashboard({
     });
 
     return rows;
-  }, [leaderboard, groupFilter, performerFilter, customRangeFrom, customRangeTo, searchQuery, sortField, sortAsc]);
+  }, [leaderboard, groupFilter, groupRanks, effectiveKnownGroups, performerFilter, customRangeFrom, customRangeTo, searchQuery, sortField, sortAsc]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -448,7 +499,7 @@ export function AdminDashboard({
                     onClick={() => toggleSort('position')}
                     className="inline-flex items-center gap-1 hover:text-slate-900 whitespace-nowrap"
                   >
-                    Position
+                    Pos
                     <ArrowDownUp className="w-3 h-3" />
                   </button>
                 </th>
@@ -486,15 +537,14 @@ export function AdminDashboard({
                 </tr>
               ) : (
                 filteredLeaderboard.map((row) => {
-                  const displayPos = groupFilter === 'All Groups' ? row.currentPosition : row.groupPosition;
-                  const isTied = (positionCounts.get(displayPos) || 0) > 1;
-                  const isTopThree = displayPos <= 3;
+                  const pos = getDisplayPos(row);
+                  const isTied = (positionCounts.get(pos) || 0) > 1;
                   const rowBg =
-                    displayPos === 1
+                    pos === 1
                       ? 'bg-emerald-50/60 hover:bg-emerald-50'
-                      : displayPos === 2
+                      : pos === 2
                       ? 'bg-slate-50/90 hover:bg-slate-100/80'
-                      : displayPos === 3
+                      : pos === 3
                       ? 'bg-amber-50/40 hover:bg-amber-50/70'
                       : 'hover:bg-slate-50';
 
@@ -505,10 +555,10 @@ export function AdminDashboard({
                       className={`cursor-pointer transition-colors ${rowBg}`}
                     >
                       <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
-                        {isTied ? `=${displayPos}` : displayPos}
-                        {isTopThree && (
+                        {isTied ? `=${pos}` : pos}
+                        {pos <= 3 && (
                           <span className="ml-1.5 text-[11px] font-sans font-semibold text-emerald-700">
-                            {displayPos === 1 ? '1st' : displayPos === 2 ? '2nd' : '3rd'}
+                            {pos === 1 ? '1st' : pos === 2 ? '2nd' : '3rd'}
                           </span>
                         )}
                       </td>
@@ -557,6 +607,7 @@ export function AdminDashboard({
           leaderboard={leaderboard}
           matches={matches}
           participantMatchPoints={participantMatchPoints}
+          tournamentGroups={tournament.groups}
         />
       </div>
     </div>

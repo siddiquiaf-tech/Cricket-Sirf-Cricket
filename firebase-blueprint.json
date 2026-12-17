@@ -13,6 +13,9 @@
         "startDate": { "type": "string", "maxLength": 20 },
         "endDate": { "type": "string", "maxLength": 20 },
         "status": { "type": "string", "enum": ["Active", "Upcoming", "Closed"] },
+        "manOfSeriesPlayerId": { "type": "string", "maxLength": 64 },
+        "manOfSeriesPlayerName": { "type": "string", "maxLength": 120 },
+        "finalWinningTeam": { "type": "string", "maxLength": 80 },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -227,6 +230,7 @@
         "winnerPrediction": { "type": "string", "maxLength": 80 },
         "totalPoints": { "type": "number" },
         "latestMatchPoints": { "type": "number" },
+        "tournamentBonusPoints": { "type": "number" },
         "matchesPlayed": { "type": "number" },
         "currentPosition": { "type": "number" },
         "previousPosition": { "type": "number" },

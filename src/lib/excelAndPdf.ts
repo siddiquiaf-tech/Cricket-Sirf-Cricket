@@ -15,6 +15,12 @@ import {
   Tournament,
   TournamentFormat,
 } from '../types/fantasy';
+import {
+  computeGroupRankMaps,
+  getEffectiveKnownGroups,
+  matchesGroupFilter,
+  resolveParticipantGroups,
+} from './groupUtils';
 
 // ==================== EXCEL / CSV IMPORT PARSERS ====================
 
@@ -122,7 +128,7 @@ export function validateParticipantImportRows(
     const winnerPrediction = String(
       mapping.winnerPrediction ? row[mapping.winnerPrediction] ?? '' : ''
     ).trim();
-    const groupName = String(mapping.groupName ? row[mapping.groupName] ?? '' : '').trim() || 'Group A';
+    const groupName = String(mapping.groupName ? row[mapping.groupName] ?? '' : '').trim();
 
     const selectedPlayerIds: string[] = [];
     const invalidPlayerIds: string[] = [];
@@ -300,7 +306,7 @@ export function downloadSampleExcelTemplate(type: 'players' | 'participants' | '
         'Team Name': 'Sample Strikers XI',
         'Mobile #': '+1-555-0100',
         'Winner Team': 'India',
-        Group: 'Group A',
+        Group: 'A',
         '1': '1', '2': '2', '3': '3', '4': '4', '5': '5',
         '6': '6', '7': '7', '8': '8', '9': '9', '10': '10',
         '11': '11', '12': '12', '13': '13', '14': '14', '15': '15',
@@ -354,10 +360,28 @@ export function buildReportDataset(
   ctx: ReportContextData
 ): { title: string; subtitle: string; columns: string[]; rows: Array<Array<string | number>> } {
   const { tournament, groupFilter, leaderboard, participants, players, matches, playerPoints, participantMatchPoints } = ctx;
+  const effectiveGroups = getEffectiveKnownGroups(
+    tournament.groups,
+    leaderboard.map((l) => l.groupName)
+  );
   const filterByGroup = <T extends { groupName: string }>(arr: T[]) =>
-    groupFilter === 'All Groups' ? arr : arr.filter((x) => x.groupName === groupFilter);
+    groupFilter === 'All Groups'
+      ? arr
+      : arr.filter((x) => matchesGroupFilter(x.groupName, groupFilter, effectiveGroups));
 
-  const lbFiltered = filterByGroup(leaderboard).sort((a, b) => a.currentPosition - b.currentPosition);
+  const groupRanks =
+    groupFilter === 'All Groups'
+      ? null
+      : computeGroupRankMaps(leaderboard, groupFilter, effectiveGroups);
+
+  const lbFiltered = filterByGroup(leaderboard).sort((a, b) => {
+    if (groupRanks) {
+      const ra = groupRanks.currentRankMap.get(a.participantId) ?? a.groupPosition;
+      const rb = groupRanks.currentRankMap.get(b.participantId) ?? b.groupPosition;
+      return ra - rb || a.sn - b.sn;
+    }
+    return a.currentPosition - b.currentPosition || a.sn - b.sn;
+  });
   const pMap = new Map(players.map((p) => [p.playerId, p]));
   const partMap = new Map(participants.map((p) => [p.id, p]));
 
@@ -368,7 +392,9 @@ export function buildReportDataset(
         subtitle: `${tournament.name} (${tournament.year}) · Filter: ${groupFilter}`,
         columns: ['Pos', 'SN', 'Participant', 'Fantasy Team', 'Group', 'Predicted Winner', 'Total Points', 'Latest Match', 'Matches'],
         rows: lbFiltered.map((e) => [
-          e.currentPosition,
+          groupFilter === 'All Groups'
+            ? e.currentPosition
+            : groupRanks?.currentRankMap.get(e.participantId) ?? e.groupPosition,
           e.sn,
           e.participantName,
           e.teamName,
@@ -380,15 +406,52 @@ export function buildReportDataset(
         ]),
       };
 
-    case 'group_leaderboard':
+    case 'group_leaderboard': {
+      const bucketed = new Map<string, LeaderboardEntry[]>();
+      lbFiltered.forEach((e) => {
+        const resolved = resolveParticipantGroups(e.groupName, effectiveGroups);
+        const groupsForEntry =
+          groupFilter !== 'All Groups'
+            ? [groupFilter]
+            : resolved.length > 0
+            ? resolved
+            : ['Unassigned'];
+        groupsForEntry.forEach((g) => {
+          if (!bucketed.has(g)) bucketed.set(g, []);
+          bucketed.get(g)!.push(e);
+        });
+      });
+      const rows: Array<Array<string | number>> = [];
+      Array.from(bucketed.keys())
+        .sort()
+        .forEach((groupLabel) => {
+          const list = bucketed
+            .get(groupLabel)!
+            .sort((a, b) => b.totalPoints - a.totalPoints || a.sn - b.sn);
+          let prevScore: number | null = null;
+          let prevRank = 0;
+          list.forEach((e, idx) => {
+            const rank = prevScore !== null && e.totalPoints === prevScore ? prevRank : idx + 1;
+            prevScore = e.totalPoints;
+            prevRank = rank;
+            rows.push([
+              groupLabel,
+              rank,
+              e.currentPosition,
+              e.participantName,
+              e.teamName,
+              e.totalPoints,
+              e.latestMatchPoints,
+            ]);
+          });
+        });
       return {
         title: 'Group-wise Leaderboard',
         subtitle: `${tournament.name} (${tournament.year}) · Group: ${groupFilter}`,
         columns: ['Group', 'Group Pos', 'Overall Pos', 'Participant', 'Fantasy Team', 'Total Points', 'Latest Match'],
-        rows: [...lbFiltered]
-          .sort((a, b) => a.groupName.localeCompare(b.groupName) || a.groupPosition - b.groupPosition)
-          .map((e) => [e.groupName, e.groupPosition, e.currentPosition, e.participantName, e.teamName, e.totalPoints, e.latestMatchPoints]),
+        rows,
       };
+    }
 
     case 'top_bottom_10': {
       const top10 = lbFiltered.slice(0, 10).map((e) => ['Top 10', e.currentPosition, e.participantName, e.teamName, e.groupName, e.totalPoints]);

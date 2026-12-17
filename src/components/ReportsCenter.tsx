@@ -16,6 +16,7 @@ import {
   ReportId,
 } from '../lib/excelAndPdf';
 import { EmptyState } from './UiPrimitives';
+import { collectAvailableGroups } from '../lib/groupUtils';
 
 interface ReportsCenterProps {
   tournament: Tournament | null;
@@ -58,13 +59,14 @@ export function ReportsCenter({
   const [selectedMatchId, setSelectedMatchId] = useState<string>('');
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>('');
 
-  const groups = useMemo(() => {
-    const s = new Set<string>(tournament?.groups || []);
-    leaderboard.forEach((l) => {
-      if (l.groupName) s.add(l.groupName);
-    });
-    return ['All Groups', ...Array.from(s).sort()];
-  }, [tournament, leaderboard]);
+  const groups = useMemo(
+    () =>
+      collectAvailableGroups(
+        tournament?.groups || [],
+        leaderboard.map((l) => l.groupName)
+      ),
+    [tournament, leaderboard]
+  );
 
   const previewData = useMemo(() => {
     if (!tournament) return null;

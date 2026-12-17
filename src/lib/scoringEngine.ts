@@ -2,6 +2,7 @@ import {
   PlayerMatchStat,
   PlayerPointsBreakdown,
   ScoringRules,
+  Tournament,
   TournamentFormat,
 } from '../types/fantasy';
 
@@ -42,6 +43,8 @@ export function getDefaultScoringRules(format: TournamentFormat): ScoringRules {
       stumpingPoints: 12,
       playerOfMatchBonus: 25,
       winningTeamBonus: 0,
+      manOfSeriesBonus: 0,
+      finalWinningTeamBonus: 0,
     };
   }
 
@@ -81,6 +84,8 @@ export function getDefaultScoringRules(format: TournamentFormat): ScoringRules {
       stumpingPoints: 12,
       playerOfMatchBonus: 25,
       winningTeamBonus: 0,
+      manOfSeriesBonus: 0,
+      finalWinningTeamBonus: 0,
     };
   }
 
@@ -120,6 +125,42 @@ export function getDefaultScoringRules(format: TournamentFormat): ScoringRules {
     stumpingPoints: 12,
     playerOfMatchBonus: 25,
     winningTeamBonus: 0,
+    manOfSeriesBonus: 0,
+    finalWinningTeamBonus: 0,
+  };
+}
+
+export function mergeScoringRulesWithDefaults(
+  format: TournamentFormat,
+  partial?: Partial<ScoringRules> | null
+): ScoringRules {
+  return {
+    ...getDefaultScoringRules(format),
+    ...(partial || {}),
+  };
+}
+
+export function calculateTournamentAwardBonuses(
+  participant: { selectedPlayerIds: string[]; winnerPrediction?: string },
+  tournament: Pick<Tournament, 'manOfSeriesPlayerId' | 'finalWinningTeam'> | null | undefined,
+  rules: Pick<ScoringRules, 'manOfSeriesBonus' | 'finalWinningTeamBonus'>
+): { mosPoints: number; finalWinningTeamPoints: number; totalBonusPoints: number } {
+  if (!tournament) {
+    return { mosPoints: 0, finalWinningTeamPoints: 0, totalBonusPoints: 0 };
+  }
+  const mosId = (tournament.manOfSeriesPlayerId || '').trim();
+  const mosEligible = Boolean(mosId) && participant.selectedPlayerIds.includes(mosId);
+  const mosPoints = mosEligible ? Number(rules.manOfSeriesBonus) || 0 : 0;
+
+  const finalWinner = (tournament.finalWinningTeam || '').trim().toLowerCase();
+  const predictedWinner = (participant.winnerPrediction || '').trim().toLowerCase();
+  const winnerEligible = Boolean(finalWinner) && Boolean(predictedWinner) && finalWinner === predictedWinner;
+  const finalWinningTeamPoints = winnerEligible ? Number(rules.finalWinningTeamBonus) || 0 : 0;
+
+  return {
+    mosPoints,
+    finalWinningTeamPoints,
+    totalBonusPoints: mosPoints + finalWinningTeamPoints,
   };
 }
 

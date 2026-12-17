@@ -3,6 +3,12 @@ import { ArrowDown, ArrowUp, CalendarDays, LogOut, Maximize2, Minimize2, Minus, 
 import { collection, getDocs, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { CricketMatch, LeaderboardEntry, Player, Tournament } from '../types/fantasy';
+import {
+  collectAvailableGroups,
+  computeGroupRankMaps,
+  getEffectiveKnownGroups,
+  matchesGroupFilter,
+} from '../lib/groupUtils';
 
 type LeaderboardFilter = 'overall' | 'top10' | 'top20' | 'bottom10' | 'bottom20';
 
@@ -126,24 +132,48 @@ export function LiveLeaderboardView({
 
   const playerMap = useMemo(() => new Map(players.map((p) => [p.playerId, p])), [players]);
 
-  const groups = useMemo(() => {
-    const s = new Set<string>(tournament?.groups || []);
-    entries.forEach((e) => {
-      if (e.groupName) s.add(e.groupName);
-    });
-    return ['All Groups', ...Array.from(s).sort()];
-  }, [tournament, entries]);
+  const effectiveKnownGroups = useMemo(
+    () =>
+      getEffectiveKnownGroups(
+        tournament?.groups || [],
+        entries.map((e) => e.groupName)
+      ),
+    [tournament, entries]
+  );
+
+  const groups = useMemo(
+    () =>
+      collectAvailableGroups(
+        tournament?.groups || [],
+        entries.map((e) => e.groupName)
+      ),
+    [tournament, entries]
+  );
+
+  const groupRanks = useMemo(
+    () =>
+      groupFilter === 'All Groups'
+        ? null
+        : computeGroupRankMaps(entries, groupFilter, effectiveKnownGroups),
+    [entries, groupFilter, effectiveKnownGroups]
+  );
+
+  const getCurrPos = (r: LeaderboardEntry) =>
+    groupFilter === 'All Groups'
+      ? r.currentPosition
+      : groupRanks?.currentRankMap.get(r.participantId) ?? r.groupPosition;
+
+  const getPrevPos = (r: LeaderboardEntry) =>
+    groupFilter === 'All Groups'
+      ? r.previousPosition
+      : groupRanks?.prevRankMap.get(r.participantId) ?? r.previousGroupPosition;
 
   const filteredEntries = useMemo(() => {
     let rows = [...entries];
     if (groupFilter !== 'All Groups') {
-      rows = rows.filter((r) => r.groupName === groupFilter);
+      rows = rows.filter((r) => matchesGroupFilter(r.groupName, groupFilter, effectiveKnownGroups));
     }
-    rows.sort((a, b) => {
-      const pa = groupFilter === 'All Groups' ? a.currentPosition : a.groupPosition;
-      const pb = groupFilter === 'All Groups' ? b.currentPosition : b.groupPosition;
-      return pa - pb || a.sn - b.sn;
-    });
+    rows.sort((a, b) => getCurrPos(a) - getCurrPos(b) || a.sn - b.sn);
 
     if (tierFilter === 'top10') rows = rows.slice(0, 10);
     else if (tierFilter === 'top20') rows = rows.slice(0, 20);
@@ -159,7 +189,7 @@ export function LiveLeaderboardView({
       );
     }
     return rows;
-  }, [entries, groupFilter, tierFilter, searchQuery]);
+  }, [entries, groupFilter, groupRanks, effectiveKnownGroups, tierFilter, searchQuery]);
 
   const completedCount = matches.filter((m) => m.status === 'Completed').length;
   const latestMatch = matches.filter((m) => m.status === 'Completed').slice(-1)[0] || null;
@@ -264,8 +294,8 @@ export function LiveLeaderboardView({
       {topThree.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {topThree.map((leader, idx) => {
-            const pos = groupFilter === 'All Groups' ? leader.currentPosition : leader.groupPosition;
-            const prev = groupFilter === 'All Groups' ? leader.previousPosition : leader.previousGroupPosition;
+            const pos = getCurrPos(leader);
+            const prev = getPrevPos(leader);
             const move = prev - pos;
             return (
               <div
@@ -283,7 +313,7 @@ export function LiveLeaderboardView({
                 <div className="min-w-0">
                   <div className={`inline-flex items-center gap-1.5 text-xs font-bold mb-1 ${idx === 0 ? 'text-emerald-400' : tvMode ? 'text-slate-400' : 'text-slate-500'}`}>
                     <Trophy className="w-3.5 h-3.5" />
-                    Rank #{pos} · {leader.groupName}
+                    #{pos} · {groupFilter === 'All Groups' ? leader.groupName : groupFilter}
                   </div>
                   <div className={`text-lg font-bold truncate ${idx === 0 || tvMode ? 'text-white' : 'text-slate-900'}`}>
                     {leader.teamName}
@@ -465,7 +495,7 @@ export function LiveLeaderboardView({
                       : 'bg-slate-50 border-slate-200 text-slate-500'
                   }`}
                 >
-                  <th className="py-3 px-4">Current Pos</th>
+                  <th className="py-3 px-4">Pos</th>
                   <th className="py-3 px-4">Prev Pos</th>
                   <th className="py-3 px-4">Movement</th>
                   <th className="py-3 px-4">Fantasy Team</th>
@@ -484,8 +514,8 @@ export function LiveLeaderboardView({
                   </tr>
                 ) : (
                   filteredEntries.map((row) => {
-                    const curr = groupFilter === 'All Groups' ? row.currentPosition : row.groupPosition;
-                    const prev = groupFilter === 'All Groups' ? row.previousPosition : row.previousGroupPosition;
+                    const curr = getCurrPos(row);
+                    const prev = getPrevPos(row);
                     const delta = prev - curr;
                     const isTop3 = curr <= 3;
 
