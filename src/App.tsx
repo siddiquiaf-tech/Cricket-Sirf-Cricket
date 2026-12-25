@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarDays,
   ClipboardEdit,
+  ExternalLink,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -844,6 +845,15 @@ function MainApp() {
                 >
                   {verifyingParticipant ? 'Checking Team Name...' : 'Enter as Participant'}
                 </button>
+                <a
+                  href="https://siddiquiaf-tech.github.io/CSC-Fantasy-Team-Entry/tournaments/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-colors whitespace-nowrap"
+                >
+                  I want to participate
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                </a>
               </div>
             </form>
 
