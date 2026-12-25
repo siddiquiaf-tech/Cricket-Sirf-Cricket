@@ -210,6 +210,42 @@ export async function signInWithAdminCredentials(
 }
 
 // ==================== TOURNAMENTS ====================
+export function sortTournamentsByStartDateDesc(list: Tournament[]): Tournament[] {
+  const getTimestamp = (rawDate?: string): number | null => {
+    const raw = (rawDate || '').trim();
+    if (!raw) return null;
+    const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (isoMatch) {
+      const [, y, m, d] = isoMatch;
+      return Date.UTC(Number(y), Number(m) - 1, Number(d));
+    }
+    const slashMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (slashMatch) {
+      const p1 = Number(slashMatch[1]);
+      const p2 = Number(slashMatch[2]);
+      const y = Number(slashMatch[3]);
+      const m = p1 > 12 ? p2 : p1;
+      const d = p1 > 12 ? p1 : p2;
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return Date.UTC(y, m - 1, d);
+      }
+    }
+    const parsed = Date.parse(raw);
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+
+  return [...list].sort((a, b) => {
+    const ta = getTimestamp(a.startDate);
+    const tb = getTimestamp(b.startDate);
+    if (ta !== null && tb !== null && ta !== tb) return tb - ta;
+    if (ta !== null && tb === null) return -1;
+    if (ta === null && tb !== null) return 1;
+    const rawCmp = (b.startDate || '').localeCompare(a.startDate || '');
+    if (rawCmp !== 0) return rawCmp;
+    return b.year - a.year || a.name.localeCompare(b.name);
+  });
+}
+
 export async function fetchTournaments(): Promise<Tournament[]> {
   const path = 'tournaments';
   try {
@@ -219,9 +255,8 @@ export async function fetchTournaments(): Promise<Tournament[]> {
       limit(50)
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Tournament, 'id'>) }))
-      .sort((a, b) => b.year - a.year || a.name.localeCompare(b.name));
+    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tournament, 'id'>) }));
+    return sortTournamentsByStartDateDesc(list);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
