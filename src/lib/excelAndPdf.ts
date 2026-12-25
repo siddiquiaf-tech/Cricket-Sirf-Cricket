@@ -325,7 +325,7 @@ export function downloadSampleExcelTemplate(type: 'players' | 'participants' | '
   XLSX.writeFile(wb, filename);
 }
 
-// ==================== 12 REPORTS (EXCEL & PDF EXPORT) ====================
+// ==================== 13 REPORTS (EXCEL & PDF EXPORT) ====================
 
 export type ReportId =
   | 'overall_leaderboard'
@@ -339,13 +339,16 @@ export type ReportId =
   | 'highest_scoring_players'
   | 'match_scorecards'
   | 'individual_participant_performance'
-  | 'ranking_movement';
+  | 'ranking_movement'
+  | 'daily_report';
 
 export interface ReportContextData {
   tournament: Tournament;
   groupFilter: string;
   selectedParticipantId?: string;
   selectedMatchId?: string;
+  dailyReportDate?: string;
+  dailyReportLabel?: string;
   leaderboard: LeaderboardEntry[];
   participants: Participant[];
   players: Player[];
@@ -589,36 +592,179 @@ export function buildReportDataset(
           return [e.currentPosition, e.previousPosition, mv, e.participantName, e.teamName, e.groupName, e.latestMatchPoints, e.totalPoints];
         }),
       };
+
+    case 'daily_report': {
+      const parseUtcMs = (raw?: string): number | null => {
+        const s = (raw || '').trim();
+        if (!s) return null;
+        const iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+        const slash = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+        if (slash) {
+          const p1 = Number(slash[1]);
+          const p2 = Number(slash[2]);
+          const y = Number(slash[3]);
+          const d = p1 > 12 ? p1 : p2;
+          const m = p1 > 12 ? p2 : p1;
+          return Date.UTC(y, m - 1, d);
+        }
+        const parsed = Date.parse(s);
+        return Number.isNaN(parsed) ? null : parsed;
+      };
+
+      const formatDDMMYYYY = (raw: string): string => {
+        const ms = parseUtcMs(raw);
+        if (ms === null) return raw;
+        const dt = new Date(ms);
+        const dd = String(dt.getUTCDate()).padStart(2, '0');
+        const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const yyyy = dt.getUTCFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+      };
+
+      const overallRanks = computeGroupRankMaps(leaderboard, 'All Groups', effectiveGroups);
+      const completedMatches = matches
+        .filter((m) => m.status === 'Completed')
+        .sort((a, b) => a.matchNumber - b.matchNumber);
+      const lastCompleted = completedMatches[completedMatches.length - 1];
+
+      const effectiveDateRaw =
+        (ctx.dailyReportDate || '').trim() ||
+        lastCompleted?.matchDate ||
+        new Date().toISOString().slice(0, 10);
+      const formattedDate = formatDDMMYYYY(effectiveDateRaw);
+
+      const startMs = parseUtcMs(tournament.startDate);
+      const resultMs = parseUtcMs(effectiveDateRaw);
+      const dayNumber =
+        startMs !== null && resultMs !== null
+          ? Math.max(1, Math.round((resultMs - startMs) / 86400000) + 1)
+          : Math.max(1, completedMatches.length || 1);
+
+      const defaultResultLabel =
+        matches.length > 0 && completedMatches.length === matches.length
+          ? 'Final'
+          : lastCompleted
+          ? `Match #${lastCompleted.matchNumber}`
+          : 'Standings';
+      const resultLabel = (ctx.dailyReportLabel || '').trim() || defaultResultLabel;
+
+      const sameDayMatchIds = new Set(
+        completedMatches.filter((m) => m.matchDate === effectiveDateRaw).map((m) => m.id)
+      );
+      const dayPointsMap = new Map<string, number>();
+      if (sameDayMatchIds.size > 0 && participantMatchPoints.length > 0) {
+        for (const pmp of participantMatchPoints) {
+          if (sameDayMatchIds.has(pmp.matchId)) {
+            dayPointsMap.set(pmp.participantId, (dayPointsMap.get(pmp.participantId) || 0) + pmp.totalPoints);
+          }
+        }
+      }
+
+      const groupHeading =
+        groupFilter === 'All Groups'
+          ? 'ALL GROUPS'
+          : /^group\s+/i.test(groupFilter.trim())
+          ? groupFilter.trim().toUpperCase()
+          : `GROUP ${groupFilter.trim().toUpperCase()}`;
+
+      const rankLegendLabel = groupFilter === 'All Groups' ? 'OVERALL' : groupHeading;
+      const totalTeamsCount = leaderboard.length;
+
+      const tournamentDisplay = tournament.name.includes(String(tournament.year))
+        ? tournament.name
+        : `${tournament.name} ${tournament.year}`;
+
+      const formattedRows = lbFiltered.map((entry, idx) => {
+        const groupRank =
+          groupFilter === 'All Groups'
+            ? overallRanks.currentRankMap.get(entry.participantId) ?? entry.currentPosition
+            : groupRanks?.currentRankMap.get(entry.participantId) ?? entry.groupPosition;
+        const overallRank =
+          overallRanks.currentRankMap.get(entry.participantId) ?? entry.currentPosition;
+        const lastPos =
+          groupFilter === 'All Groups'
+            ? overallRanks.prevRankMap.get(entry.participantId) ?? entry.previousPosition
+            : groupRanks?.prevRankMap.get(entry.participantId) ?? entry.previousGroupPosition;
+        const nextEntry = lbFiltered[idx + 1];
+        const leadDiff = nextEntry ? entry.totalPoints - nextEntry.totalPoints : 0;
+        const todayPts = dayPointsMap.has(entry.participantId)
+          ? dayPointsMap.get(entry.participantId)!
+          : entry.latestMatchPoints;
+
+        return `[ ${groupRank}] (${overallRank}) ${entry.participantName} {LD=${leadDiff}, TP=${todayPts}, LP=${lastPos}} = ${entry.totalPoints}`;
+      });
+
+      const lines: string[] = [
+        groupHeading,
+        `*<:> ${tournamentDisplay} <:>*`,
+        '',
+        '*Details*',
+        ...(formattedRows.length > 0 ? [formattedRows[0]] : ['No participants available']),
+        '',
+        `[Rank ${rankLegendLabel}]`,
+        `(Rank Out of all ${totalTeamsCount} TEAMS)`,
+        '{LD=LEAD FROM BELOW TEAM}',
+        '{LP=LAST POSITION}',
+        "{TP=Today's Score}",
+        '= TOTAL Score',
+        '',
+        `*Day-${dayNumber}: ${formattedDate}*`,
+        `*Result -${resultLabel}*`,
+        '',
+        '*Results*',
+        ...formattedRows,
+      ];
+
+      return {
+        title: 'Daily Report',
+        subtitle: `${tournamentDisplay} · ${groupHeading} · Day-${dayNumber} (${formattedDate})`,
+        columns: ['Daily Report'],
+        rows: lines.map((line) => [line]),
+      };
+    }
   }
 }
 
 export function exportReportToExcel(reportId: ReportId, ctx: ReportContextData): void {
   const ds = buildReportDataset(reportId, ctx);
-  const aoa = [ds.columns, ...ds.rows];
+  const aoa = reportId === 'daily_report' ? ds.rows : [ds.columns, ...ds.rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
+  if (reportId === 'daily_report') {
+    ws['!cols'] = [{ wch: 68 }];
+  }
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Report');
+  XLSX.utils.book_append_sheet(wb, ws, reportId === 'daily_report' ? 'Daily Report' : 'Report');
   XLSX.writeFile(wb, `${reportId}_${ctx.tournament.year}.xlsx`);
 }
 
 export function exportReportToPdf(reportId: ReportId, ctx: ReportContextData): void {
   const ds = buildReportDataset(reportId, ctx);
   const doc = new jsPDF({ orientation: ds.columns.length > 7 ? 'landscape' : 'portrait' });
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text(ds.title, 14, 16);
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  doc.text(ds.subtitle, 14, 22);
+  if (reportId === 'daily_report') {
+    autoTable(doc, {
+      startY: 14,
+      body: ds.rows,
+      theme: 'plain',
+      styles: { font: 'courier', fontSize: 9, cellPadding: 1.5, textColor: [15, 23, 42] },
+    });
+  } else {
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text(ds.title, 14, 16);
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(ds.subtitle, 14, 22);
 
-  autoTable(doc, {
-    startY: 27,
-    head: [ds.columns],
-    body: ds.rows,
-    styles: { fontSize: 8, cellPadding: 2.5 },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [248, 250, 252] },
-  });
+    autoTable(doc, {
+      startY: 27,
+      head: [ds.columns],
+      body: ds.rows,
+      styles: { fontSize: 8, cellPadding: 2.5 },
+      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+    });
+  }
 
   doc.save(`${reportId}_${ctx.tournament.year}.pdf`);
 }

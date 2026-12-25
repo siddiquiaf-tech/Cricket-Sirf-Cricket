@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, FileText } from 'lucide-react';
+import { Copy, FileSpreadsheet, FileText } from 'lucide-react';
 import {
   CricketMatch,
   LeaderboardEntry,
@@ -42,6 +42,7 @@ const REPORT_LIST: Array<{ id: ReportId; label: string; desc: string }> = [
   { id: 'match_scorecards', label: '10. Match Scorecards', desc: 'Itemized batting, bowling, fielding, and bonus points for a match.' },
   { id: 'individual_participant_performance', label: '11. Individual Participant Performance', desc: 'Match-by-match, player-by-player contribution breakdown.' },
   { id: 'ranking_movement', label: '12. Ranking Movement Report', desc: 'Current vs previous position gains and drops.' },
+  { id: 'daily_report', label: '13. Daily Report', desc: 'Single-column shareable standings report with rank, LD, TP, LP, and total score.' },
 ];
 
 export function ReportsCenter({
@@ -58,6 +59,8 @@ export function ReportsCenter({
   const [groupFilter, setGroupFilter] = useState<string>('All Groups');
   const [selectedMatchId, setSelectedMatchId] = useState<string>('');
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>('');
+  const [dailyReportDate, setDailyReportDate] = useState<string>('');
+  const [dailyReportLabel, setDailyReportLabel] = useState<string>('');
 
   const groups = useMemo(
     () =>
@@ -75,6 +78,8 @@ export function ReportsCenter({
       groupFilter,
       selectedMatchId: selectedMatchId || matches[0]?.id,
       selectedParticipantId: selectedParticipantId || leaderboard[0]?.participantId,
+      dailyReportDate,
+      dailyReportLabel,
       leaderboard,
       participants,
       players,
@@ -89,6 +94,8 @@ export function ReportsCenter({
     groupFilter,
     selectedMatchId,
     selectedParticipantId,
+    dailyReportDate,
+    dailyReportLabel,
     leaderboard,
     participants,
     players,
@@ -111,6 +118,8 @@ export function ReportsCenter({
     groupFilter,
     selectedMatchId: selectedMatchId || matches[0]?.id,
     selectedParticipantId: selectedParticipantId || leaderboard[0]?.participantId,
+    dailyReportDate,
+    dailyReportLabel,
     leaderboard,
     participants,
     players,
@@ -120,16 +129,35 @@ export function ReportsCenter({
     matchStats: [],
   };
 
+  const handleCopyDailyReport = async () => {
+    const text = previewData.rows.map((r) => String(r[0] ?? '')).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast('success', 'Daily Report copied to clipboard.');
+    } catch {
+      onToast('error', 'Could not copy to clipboard.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Reports & Analytics Export</h1>
           <p className="text-sm text-slate-500">
-            12 tournament & group-filtered reports ready for instant Excel (.xlsx) and PDF download.
+            13 tournament & group-filtered reports ready for instant Excel (.xlsx) and PDF download.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {selectedReport === 'daily_report' && (
+            <button
+              onClick={handleCopyDailyReport}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Copy className="w-4 h-4" />
+              Copy Text
+            </button>
+          )}
           <button
             onClick={() => {
               exportReportToExcel(selectedReport, reportCtx);
@@ -219,6 +247,26 @@ export function ReportsCenter({
                   ))}
                 </select>
               )}
+
+              {selectedReport === 'daily_report' && (
+                <>
+                  <input
+                    type="date"
+                    value={dailyReportDate}
+                    onChange={(e) => setDailyReportDate(e.target.value)}
+                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                    title="Result date (defaults to latest completed match date)"
+                  />
+                  <input
+                    type="text"
+                    value={dailyReportLabel}
+                    onChange={(e) => setDailyReportLabel(e.target.value)}
+                    placeholder="Label (e.g. Final)"
+                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-36"
+                    title="Custom result label (defaults to Final or latest match)"
+                  />
+                </>
+              )}
             </div>
           </div>
 
@@ -245,8 +293,14 @@ export function ReportsCenter({
                         {row.map((cell, cIdx) => (
                           <td
                             key={cIdx}
-                            className={`py-2 px-3 ${
-                              typeof cell === 'number' ? 'font-mono tabular-nums font-medium text-slate-900' : 'text-slate-700'
+                            className={`px-3 ${
+                              selectedReport === 'daily_report'
+                                ? `py-1.5 font-mono text-slate-900 whitespace-pre ${cell === '' ? 'h-4' : ''}`
+                                : `py-2 ${
+                                    typeof cell === 'number'
+                                      ? 'font-mono tabular-nums font-medium text-slate-900'
+                                      : 'text-slate-700'
+                                  }`
                             }`}
                           >
                             {cell}
