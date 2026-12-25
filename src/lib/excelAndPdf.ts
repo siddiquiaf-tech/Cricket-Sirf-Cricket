@@ -226,7 +226,7 @@ export function parsePlayersFromRows(rows: Record<string, unknown>[]): Array<{
       const playerId = getVal(r, ['playerid', 'id', 'code', 'sn']) || String(idx + 1);
       const name = getVal(r, ['playername', 'name', 'fullname']);
       const country = getVal(r, ['country', 'team', 'nation']) || 'TBD';
-      const role = normalizeRole(getVal(r, ['role', 'playingrole', 'type']));
+      const role = normalizeRole(getVal(r, ['role', 'playingrole', 'type', 'category', 'cat']));
       const battingStyle = normalizeBat(getVal(r, ['battingstyle', 'batting', 'bat']));
       const bowlingStyle = normalizeBowl(getVal(r, ['bowlingstyle', 'bowling', 'bowl']));
       const imageUrl = getVal(r, ['playerimage', 'imageurl', 'image', 'photo']);
@@ -293,9 +293,9 @@ export function downloadSampleExcelTemplate(type: 'players' | 'participants' | '
   if (type === 'players') {
     filename = 'sample_players_import.xlsx';
     rows = [
-      { 'Player ID': '1', 'Player Name': 'Virat Kohli', Country: 'India', Role: 'Batsman', 'Batting Style': 'Right', 'Bowling Style': 'Other', Status: 'Active' },
-      { 'Player ID': '2', 'Player Name': 'Jasprit Bumrah', Country: 'India', Role: 'Bowler', 'Batting Style': 'Right', 'Bowling Style': 'Fast', Status: 'Active' },
-      { 'Player ID': '3', 'Player Name': 'Pat Cummins', Country: 'Australia', Role: 'Bowler', 'Batting Style': 'Right', 'Bowling Style': 'Fast', Status: 'Active' },
+      { SN: '1', Name: 'Virat Kohli', Country: 'India', Category: 'Batters', 'Batting Style': 'Right', 'Bowling Style': 'Other', Status: 'Active' },
+      { SN: '2', Name: 'Jasprit Bumrah', Country: 'India', Category: 'Bowlers', 'Batting Style': 'Right', 'Bowling Style': 'Fast', Status: 'Active' },
+      { SN: '3', Name: 'Pat Cummins', Country: 'Australia', Category: 'Bowlers', 'Batting Style': 'Right', 'Bowling Style': 'Fast', Status: 'Active' },
     ];
   } else if (type === 'participants') {
     filename = 'sample_participants_import.xlsx';

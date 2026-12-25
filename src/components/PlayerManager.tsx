@@ -22,6 +22,13 @@ import {
 } from '../lib/excelAndPdf';
 import { ConfirmModal, EmptyState } from './UiPrimitives';
 
+const ROLE_LABELS: Record<PlayerRole, string> = {
+  Batsman: 'Batters',
+  'All-rounder': 'All-Rounder',
+  Wicketkeeper: 'Wicket-Keepers',
+  Bowler: 'Bowlers',
+};
+
 interface PlayerManagerProps {
   tournament: Tournament | null;
   players: Player[];
@@ -117,11 +124,11 @@ export function PlayerManager({
     if (!tournament) return;
     const cleanId = formPlayerId.trim();
     if (!cleanId || !formName.trim() || !formCountry.trim()) {
-      onToast('error', 'Player ID, Name, and Country are required.');
+      onToast('error', 'SN, Name, and Country are required.');
       return;
     }
     if (!editingPlayer && players.some((p) => p.playerId.toLowerCase() === cleanId.toLowerCase())) {
-      onToast('error', `Player ID "${cleanId}" already exists in this tournament.`);
+      onToast('error', `SN "${cleanId}" already exists in this tournament.`);
       return;
     }
     setSaving(true);
@@ -142,7 +149,7 @@ export function PlayerManager({
       );
       await onRefresh();
       setShowModal(false);
-      onToast('success', editingPlayer ? `Updated ${formName}` : `Added ${formName} (ID: ${cleanId})`);
+      onToast('success', editingPlayer ? `Updated ${formName}` : `Added ${formName} (SN: ${cleanId})`);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to save player');
     } finally {
@@ -197,7 +204,7 @@ export function PlayerManager({
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Player Database</h1>
           <p className="text-sm text-slate-500">
-            {tournament.name} · {players.length} registered players indexed by unique Player ID
+            {tournament.name} · {players.length} registered players indexed by unique SN
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -232,7 +239,7 @@ export function PlayerManager({
                 Player Import Preview ({importPreview.length} rows detected)
               </h2>
               <p className="text-xs text-slate-500">
-                Existing Player IDs will be updated cleanly while preserving fantasy points and selections.
+                Existing SNs will be updated cleanly while preserving fantasy points and selections.
               </p>
             </div>
             <button
@@ -246,10 +253,10 @@ export function PlayerManager({
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-left text-slate-500">
                 <tr>
-                  <th className="py-2 px-3">Player ID</th>
-                  <th className="py-2 px-3">Player Name</th>
+                  <th className="py-2 px-3">SN</th>
+                  <th className="py-2 px-3">Name</th>
                   <th className="py-2 px-3">Country</th>
-                  <th className="py-2 px-3">Role</th>
+                  <th className="py-2 px-3">Category</th>
                   <th className="py-2 px-3">Bat / Bowl</th>
                   <th className="py-2 px-3">Status</th>
                 </tr>
@@ -260,7 +267,7 @@ export function PlayerManager({
                     <td className="py-2 px-3 font-mono font-semibold">{p.playerId}</td>
                     <td className="py-2 px-3 font-medium text-slate-900">{p.name}</td>
                     <td className="py-2 px-3">{p.country}</td>
-                    <td className="py-2 px-3">{p.role}</td>
+                    <td className="py-2 px-3">{ROLE_LABELS[p.role] || p.role}</td>
                     <td className="py-2 px-3">{p.battingStyle} / {p.bowlingStyle}</td>
                     <td className="py-2 px-3">{p.status}</td>
                   </tr>
@@ -294,7 +301,7 @@ export function PlayerManager({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by Player ID, Name, or Country..."
+            placeholder="Search by SN, Name, or Country..."
             className="w-full pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
           />
         </div>
@@ -312,11 +319,11 @@ export function PlayerManager({
           onChange={(e) => setRoleFilter(e.target.value)}
           className="px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg"
         >
-          <option value="All">All Roles</option>
-          <option value="Batsman">Batsman</option>
-          <option value="Bowler">Bowler</option>
-          <option value="All-rounder">All-rounder</option>
-          <option value="Wicketkeeper">Wicketkeeper</option>
+          <option value="All">All Categories</option>
+          <option value="Batsman">Batters</option>
+          <option value="Bowler">Bowlers</option>
+          <option value="All-rounder">All-Rounder</option>
+          <option value="Wicketkeeper">Wicket-Keepers</option>
         </select>
         <select
           value={statusFilter}
@@ -335,10 +342,10 @@ export function PlayerManager({
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500">
-                <th className="py-3 px-4">Player ID</th>
-                <th className="py-3 px-4">Player Name</th>
+                <th className="py-3 px-4">SN</th>
+                <th className="py-3 px-4">Name</th>
                 <th className="py-3 px-4">Country</th>
-                <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Category</th>
                 <th className="py-3 px-4">Style (Bat / Bowl)</th>
                 <th className="py-3 px-4 text-right">Selected By</th>
                 <th className="py-3 px-4 text-right">Matches</th>
@@ -367,7 +374,7 @@ export function PlayerManager({
                       </button>
                     </td>
                     <td className="py-2.5 px-4 text-slate-700">{p.country}</td>
-                    <td className="py-2.5 px-4 text-slate-600">{p.role}</td>
+                    <td className="py-2.5 px-4 text-slate-600">{ROLE_LABELS[p.role] || p.role}</td>
                     <td className="py-2.5 px-4 text-xs text-slate-500">
                       {p.battingStyle} / {p.bowlingStyle}
                     </td>
@@ -423,7 +430,7 @@ export function PlayerManager({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Unique Player ID</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Unique SN</label>
                 <input
                   type="text"
                   required
@@ -445,7 +452,7 @@ export function PlayerManager({
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Player Name</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
                   required
@@ -455,16 +462,16 @@ export function PlayerManager({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
                 <select
                   value={formRole}
                   onChange={(e) => setFormRole(e.target.value as PlayerRole)}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 >
-                  <option value="Batsman">Batsman</option>
-                  <option value="Bowler">Bowler</option>
-                  <option value="All-rounder">All-rounder</option>
-                  <option value="Wicketkeeper">Wicketkeeper</option>
+                  <option value="Batsman">Batters</option>
+                  <option value="Bowler">Bowlers</option>
+                  <option value="All-rounder">All-Rounder</option>
+                  <option value="Wicketkeeper">Wicket-Keepers</option>
                 </select>
               </div>
               <div>
@@ -532,7 +539,7 @@ export function PlayerManager({
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div>
                 <div className="text-xs font-mono text-slate-500">
-                  Player ID: {profilePlayer.playerId} · {profilePlayer.country} · {profilePlayer.role}
+                  SN: {profilePlayer.playerId} · {profilePlayer.country} · {ROLE_LABELS[profilePlayer.role] || profilePlayer.role}
                 </div>
                 <h2 className="text-xl font-bold text-slate-900 mt-0.5">{profilePlayer.name}</h2>
                 <div className="text-xs text-slate-500 mt-1">
@@ -618,7 +625,7 @@ export function PlayerManager({
       <ConfirmModal
         open={Boolean(deleteTarget)}
         title="Delete Player?"
-        message={`Remove ${deleteTarget?.name} (ID: ${deleteTarget?.playerId}) from the tournament database?`}
+        message={`Remove ${deleteTarget?.name} (SN: ${deleteTarget?.playerId}) from the tournament database?`}
         confirmLabel="Delete Player"
         danger
         onCancel={() => setDeleteTarget(null)}
